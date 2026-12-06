@@ -1,0 +1,25 @@
+# Test log
+
+| Date | Stage | Check | Outcome | Evidence / notes |
+| --- | --- | --- | --- | --- |
+| 2026-12-06 | 00 | Root and kit inventory, two WebP images inspected | PASS | Root and supplied files confirmed. Reference SHA-256 values in artifacts/stage00-checks.log. |
+| 2026-12-06 | 00 | Windows x64, Node, npm, Git and WebView2 inventory | PASS | artifacts/stage00-preflight.log and CHECKPOINT.md. |
+| 2026-12-06 | 00 | Rust, Cargo, MSVC C++ and SDK availability | FAIL | Commands absent, vswhere returned no match, no SDK include directory. |
+| 2026-12-06 | 00 | npm.cmd install --no-audit --no-fund --fetch-retries=0 | FAIL | Exit 1, ENOTCACHED. artifacts/stage00-checks.log. |
+| 2026-12-06 | 00 | npm.cmd run lint / typecheck / test / build | FAIL | All exit 1. Missing dependencies. Initial test also hit spawn EPERM. In-process retry reached ERR_MODULE_NOT_FOUND for Vite. artifacts/stage00-checks.log. |
+| 2026-12-06 | 00 | node --check and scaffold JSON parsing | PASS | Syntax and JSON parsing only. artifacts/stage00-checks.log. |
+| 2026-12-06 | 00 | Rust fmt/check/clippy/test | NOT_RUN | Cargo unavailable. |
+| 2026-12-06 | 00 | npm.cmd run tauri -- dev and native launch/exit | FAIL | Command exit 1, Tauri CLI missing. GUI check NOT_RUN. artifacts/stage00-checks.log. |
+| 2026-12-06 | 00 | Resume toolchain inventory | PASS | Rust/Cargo x64 MSVC, MSVC 14.44, SDK 10.0.26100.0 and WebView2 verified. artifacts/stage00-resume.log. |
+| 2026-12-06 | 00 | winget --version | FAIL | Alias present, signed exit -1978335231. Not needed for current prerequisites. |
+| 2026-12-06 | 00 | npm install / npm ls / lint / typecheck / unit test | PASS | Exit 0. Unit test passed after replacing Vite startup with direct TSX transformation. artifacts/stage00-frontend-resume.log. |
+| 2026-12-06 | 00 | npm run build / npm run tauri -- dev | FAIL | Exit 1. Both hit esbuild spawn EPERM. Tauri CLI version parse error did not recur after manifest fix. Native window NOT_RUN. artifacts/stage00-frontend-resume.log. |
+| 2026-12-06 | 00 | cargo fmt --check | PASS | Exit 0. artifacts/stage00-rust-resume.log. |
+| 2026-12-06 | 00 | cargo fetch/check/clippy/test | FAIL | Exit 101 before compilation, missing tauri in offline registry. Escalation rejected by approval policy. artifacts/stage00-rust-resume.log. |
+| 2026-12-06 | 00 | npm.cmd run build | PASS | Tool output | Windows, approved execution | Vite built 27 modules; restricted run reproduced spawn EPERM. |
+| 2026-12-06 | 00 | cargo fetch | PASS | Exit 0; artifacts/stage00-cargo-fetch.log. |
+| 2026-12-06 | 00 | Locked Cargo check and clippy | PASS | Exit 0; artifacts/stage00-rust-check.log and artifacts/stage00-rust-clippy.log; Windows MSVC. |
+| 2026-12-06 | 00 | Locked Cargo test | PASS | Exit 0; zero tests in skeleton; artifacts/stage00-rust-test.log; Windows MSVC. |
+| 2026-12-06 | 00 | First approved native development launch | FAIL | Vite watcher hit EBUSY on the executable being linked under src-tauri/target. artifacts/stage00-dev-stderr.log (preserved as stage00-dev-first-stderr.log). |
+| 2026-12-06 | 00 | Native dev launch and exit | PASS | Windows UI Automation confirmed the native title and WebView text. WM_CLOSE, app exit 0, Tauri dev exit 0. artifacts/stage00-native-smoke.log. |
+| 2026-12-06 | 00 | npm.cmd run lint and build after Vite watcher fix | PASS | Exit 0, approved Windows execution. |

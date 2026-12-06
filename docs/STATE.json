@@ -1,0 +1,50 @@
+﻿{
+    "current_stage":  "00",
+    "stage_statuses":  {
+                           "00":  "PASS",
+                           "01":  "NOT_STARTED",
+                           "02":  "NOT_STARTED",
+                           "03":  "NOT_STARTED",
+                           "04":  "NOT_STARTED",
+                           "05":  "NOT_STARTED",
+                           "06":  "NOT_STARTED",
+                           "07":  "NOT_STARTED"
+                       },
+    "completed_tasks":  [
+                            "Read project contract, specification, start instructions and all prompts",
+                            "Inspected both reference images and inventoried the project and host",
+                            "Initialized Git and created the Stage 00 application shell, test scaffolding and documentation",
+                            "Attempted frontend and native verification and recorded observed exits",
+                            "Verified existing Rust MSVC, MSVC C++, Windows SDK, WebView2 and npm lockfile",
+                            "Passed npm install, frontend lint/typecheck/unit and Rust format check",
+                            "Fixed Tauri CLI version syntax and removed Vite startup from the frontend unit test",
+                            "Passed production frontend build with approved execution",
+                            "Fetched official Cargo dependencies and generated Cargo.lock",
+                            "Passed locked Cargo check, clippy and test harness",
+                            "Verified native development window, WebView heading and clean app/CLI exit using Windows UI Automation"
+                        ],
+    "pending_tasks":  [
+                          "Create local Stage 00 checkpoint commit",
+                          "Start Stage 01 native window work"
+                      ],
+    "next_action":  "Create Stage 00 Git checkpoint, then start Stage 01.",
+    "last_verified_commands":  [
+                                   "npm.cmd install --no-audit --no-fund --fetch-retries=0",
+                                   "npm.cmd ls --depth=0",
+                                   "npm.cmd run lint",
+                                   "npm.cmd run typecheck",
+                                   "npm.cmd test",
+                                   "cargo fmt --manifest-path src-tauri/Cargo.toml --check",
+                                   "npm.cmd run build",
+                                   "cargo fetch --manifest-path src-tauri/Cargo.toml",
+                                   "cargo check --locked --manifest-path src-tauri/Cargo.toml",
+                                   "cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
+                                   "cargo test --locked --manifest-path src-tauri/Cargo.toml",
+                                   "npm.cmd run tauri -- dev (native UI Automation smoke)"
+                               ],
+    "known_issues":  [
+
+                     ],
+    "updated_at":  "2026-12-06T19:00:04.3008872+07:00",
+    "last_commit":  null
+}
