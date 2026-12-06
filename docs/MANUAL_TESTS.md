@@ -1,6 +1,6 @@
-# Manual tests
+﻿# Manual tests
 
-## Stage 00 � Dependency resolution and native launch
+## Stage 00 � Dependency resolution and native launch
 
 Rust, MSVC, Windows SDK, WebView2 and npm deps have been detected. No reinstall is needed. Open a fresh Windows PowerShell from the Start menu as your normal user. Use an environment with normal access to crates.io and permission to launch Vite child processes. From PowerShell run:
 
@@ -20,3 +20,15 @@ npm.cmd run tauri -- dev
 If any command fails, stop and record the command and error. After a successful launch, confirm the native window shows the **Liquid Clipboard** heading, then close it using the Windows close button and confirm the dev command exits. This shell does not access the clipboard. Record the launch and exit result.
 
 Stage 00 passed through Windows UI Automation. No user action is pending for this stage.
+
+## Stage 01 — PASS (completed checklist)
+
+The native test window and synthetic three-column backdrop (light, dark, busy) are already open. If the Clipboard window is hidden, press Alt+V. Use no real clipboard data.
+
+1. Drag Liquid Clipboard across the three columns. In glass mode, the real colors and pattern behind the window should be visible and blurred, with readable window controls. Open **Settings**, select **Use solid background**, and confirm the backdrop no longer shows through. Restore glass mode.
+2. Resize the window down to its minimum and up toward the monitor work area. Confirm controls stay usable and note any visible flicker or lag. Automated testing already verified that all eight resize points work.
+3. Right-click the Liquid Clipboard tray icon (look under hidden icons if needed). Choose **Open / Hide** twice to hide and show the same window, then choose **Exit**. Confirm the window and tray icon disappear. The synthetic backdrop closes automatically after the application exits.
+
+Report the three results and any specific failures. Close the synthetic backdrop via its own Windows close button only if you need to end the test early.
+
+Stage 01 completed. The user directly confirmed glass, resize smoothness and system tray PASS.

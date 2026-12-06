@@ -17,5 +17,6 @@ test('the application shell renders the product heading', async () => {
     exports,
     require: createRequire(import.meta.url),
   });
-  assert.equal(renderToStaticMarkup(exports.App()), '<main><h1>Liquid Clipboard</h1></main>');
+  const React = createRequire(import.meta.url)('react');
+  assert.match(renderToStaticMarkup(React.createElement(exports.App)), /<h1[^>]*>Liquid Clipboard<\/h1>/);
 });

@@ -1,7 +1,7 @@
-﻿# Stage 00 — PASS
+﻿# Stage 01 — PASS
 
-- Existing toolchain and frontend dependency install were reused. Both visual reference images were inspected. Supplied project files were preserved.
-- Approved execution allowed Vite IPC and crates.io access. Cargo fetch generated src-tauri/Cargo.lock. Locked Cargo check, clippy and the Rust test harness passed. The Rust skeleton has zero unit tests.
-- Vite initially failed when it watched the executable being linked. vite.config.js now excludes src-tauri from frontend watching. Frontend lint and build passed after the change. Earlier frontend unit and type checks already passed.
-- Windows UI Automation confirmed the actual Tauri window and the WebView heading, then posted WM_CLOSE. The app and Tauri dev command each exited 0. See artifacts/stage00-native-smoke.log.
-- Next create a local Git checkpoint, then begin Stage 01 using prompts/01-native-window.md.
+- Stage 00 passed and was committed locally as 669e2af. Cargo.lock was generated and Windows UI Automation confirmed the WebView heading and clean WM_CLOSE exit.
+- Stage 01 implements a transparent frameless native window, acrylic with blur fallback, a solid option, native drag/resize, tray lifecycle, topmost, single instance, monitor-aware persisted bounds, and Alt+V.
+- Stage 01 frontend lint/unit/build, locked Rust fmt/clippy/test/build passed. Native probe passed 20 Alt+V cycles, held key, unfocused/minimized behavior, conflicting key registration notice, topmost style, close-to-hide, single instance, settings IPC, saved position and size, reset, title drag, and all eight resize points. See artifacts/stage01-native-probe.log.
+- Changed: native entry point and window state, Tauri capabilities/config, React shell/CSS, locked dependencies and shell unit test. Test scripts and evidence are under artifacts.
+- User confirmed optical glass, resize smoothness and tray UAT all PASS without issues. Extra monitor/DPI combinations remain untested.

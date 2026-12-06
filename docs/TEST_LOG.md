@@ -23,3 +23,9 @@
 | 2026-12-06 | 00 | First approved native development launch | FAIL | Vite watcher hit EBUSY on the executable being linked under src-tauri/target. artifacts/stage00-dev-stderr.log (preserved as stage00-dev-first-stderr.log). |
 | 2026-12-06 | 00 | Native dev launch and exit | PASS | Windows UI Automation confirmed the native title and WebView text. WM_CLOSE, app exit 0, Tauri dev exit 0. artifacts/stage00-native-smoke.log. |
 | 2026-12-06 | 00 | npm.cmd run lint and build after Vite watcher fix | PASS | Exit 0, approved Windows execution. |
+| 2026-12-06 | 01 | Frontend lint, unit, production build; locked Rust fmt, clippy, test | PASS | Windows MSVC; one frontend and one Rust test passed after integration fixes. |
+| 2026-12-06 | 01 | Initial native probe | FAIL | Native UI, material controls, topmost, and minimized restore passed. Next Alt+V cycle failed. artifacts/stage01-native-probe.log (preserved as stage01-native-probe-before-hotkey-fix.log). |
+| 2026-12-06 | 01 | Native Alt+V and window lifecycle probe | PASS | Windows HWND observations confirmed 20 cycles, held key, unfocused hide/show, minimized restore, Topmost ON/OFF, WM_CLOSE hide and second instance reopen. artifacts/stage01-native-probe-lifecycle.log. |
+| 2026-12-06 | 01 | Native Stage 01 probe (final) | PASS | Windows 24H2 build 26100; artifacts/stage01-native-probe.log. Verified tray-independent lifecycle, conflict, saved bounds, reset, drag and eight resize points. |
+| 2026-12-06 | 01 | Optical glass, live resize at extremes, tray menu; additional DPI/monitor combinations | NOT_RUN | WAITING_FOR_UAT for target desktop; hardware extensions unverified. Isolated test app and synthetic backdrop launched; artifacts/stage01-uat-status.log. |
+| 2026-12-06 | 01 | Manual Windows UAT: glass, resize and tray | PASS | User directly confirmed all three passed with no additional notes. |
