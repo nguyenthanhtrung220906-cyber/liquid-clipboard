@@ -1,22 +1,15 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { Script } from 'node:vm';
-import { createRequire } from 'node:module';
-import { renderToStaticMarkup } from 'react-dom/server';
-import ts from 'typescript';
+import { filterHistory } from '../src/clipboard.ts';
 
-test('the application shell renders the product heading', async () => {
-  const source = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  const { outputText } = ts.transpileModule(source, {
-    fileName: 'App.tsx',
-    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS },
-  });
-  const exports = {};
-  new Script(outputText, { filename: 'App.tsx' }).runInNewContext({
-    exports,
-    require: createRequire(import.meta.url),
-  });
-  const React = createRequire(import.meta.url)('react');
-  assert.match(renderToStaticMarkup(React.createElement(exports.App)), /<h1[^>]*>Liquid Clipboard<\/h1>/);
+const items = [
+  { id: '1', kind: 'Text', source: 'Notepad', content: 'Tiếng Việt', createdAt: 0, pinned: false },
+  { id: '2', kind: 'Code', source: 'Editor', content: 'const examples = [];', createdAt: 0, pinned: true },
+];
+
+test('history matches Unicode content, category and source', () => {
+  assert.deepEqual(filterHistory(items, 'All', ' TIẾNG VIỆT '), [items[0]]);
+  assert.deepEqual(filterHistory(items, 'Code', 'editor'), [items[1]]);
+  assert.deepEqual(filterHistory(items, 'Pinned', 'notepad'), []);
+  assert.deepEqual(filterHistory(items, 'Pinned', ''), [items[1]]);
 });

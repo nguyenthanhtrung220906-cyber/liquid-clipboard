@@ -32,3 +32,7 @@ The native test window and synthetic three-column backdrop (light, dark, busy) a
 Report the three results and any specific failures. Close the synthetic backdrop via its own Windows close button only if you need to end the test early.
 
 Stage 01 completed. The user directly confirmed glass, resize smoothness and system tray PASS.
+
+## Stage 02 — PASS
+
+Browser and native fixture checks completed. The normal application starts with empty history. No user action is pending.

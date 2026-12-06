@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  Clipboard, LockKeyhole, Minus, Pin, Search, Settings, Square, X,
+} from 'lucide-react';
+import { categories, filterHistory, type Category, type ClipboardHistory, type ClipboardItem } from './clipboard';
+import { ClipboardCard, HistoryState, ItemPreview, Overlay } from './History';
 
 export interface WindowStatus {
   topmost: boolean;
   glass: boolean;
   hotkeyUnavailable: boolean;
 }
-
 export type WindowAction = 'hide' | 'minimize' | 'maximize' | 'topmost' | 'solid' | 'reset';
-
 export interface NativeWindow {
   status(): Promise<WindowStatus>;
   action(action: WindowAction): Promise<void>;
@@ -15,12 +18,26 @@ export interface NativeWindow {
     onError: (message: string) => void): () => void;
 }
 
-export function App({ nativeWindow }: { nativeWindow?: NativeWindow } = {}) {
-  const [status, setStatus] = useState<WindowStatus>({
-    topmost: true, glass: false, hotkeyUnavailable: false,
-  });
+type Theme = 'system' | 'dark' | 'light';
+
+export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; history?: ClipboardHistory } = {}) {
+  const [status, setStatus] = useState<WindowStatus>({ topmost: true, glass: false, hotkeyUnavailable: false });
   const [settings, setSettings] = useState(false);
   const [error, setError] = useState('');
+  const [theme, setTheme] = useState<Theme>('system');
+  const [query, setQuery] = useState('');
+  const term = useDeferredValue(query);
+  const [category, setCategory] = useState<Category>('All');
+  const [selected, setSelected] = useState<string>();
+  const [previewId, setPreview] = useState<string>();
+  const [menuId, setMenu] = useState<string>();
+  const [copied, setCopied] = useState<string>();
+  const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const copyTimer = useRef<number>(undefined);
+  const items = filterHistory(history?.items ?? [], category, term);
+  const preview = history?.items.find((item) => item.id === previewId);
+  const menu = history?.items.find((item) => item.id === menuId);
 
   useEffect(() => {
     if (!nativeWindow) return;
@@ -31,14 +48,22 @@ export function App({ nativeWindow }: { nativeWindow?: NativeWindow } = {}) {
       () => { if (active) setSettings(true); },
       onError,
     );
-    void nativeWindow.status().then((next) => {
-      if (active) setStatus(next);
-    }).catch(() => onError('Could not read window preferences.'));
-    return () => {
-      active = false;
-      dispose();
-    };
+    void nativeWindow.status().then((next) => { if (active) setStatus(next); })
+      .catch(() => onError('Could not read window preferences.'));
+    return () => { active = false; dispose(); };
   }, [nativeWindow]);
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+  useLayoutEffect(() => {
+    if (settings || menu) return;
+    const focusSearch = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || event.key.toLowerCase() !== 'f') return;
+      event.preventDefault();
+      search.current?.focus();
+      search.current?.select();
+    };
+    window.addEventListener('keydown', focusSearch);
+    return () => window.removeEventListener('keydown', focusSearch);
+  }, [settings, menu]);
 
   function act(action: WindowAction) {
     setError('');
@@ -47,31 +72,142 @@ export function App({ nativeWindow }: { nativeWindow?: NativeWindow } = {}) {
     });
   }
 
+  async function perform(action: 'copy' | 'pin' | 'remove', item: ClipboardItem, plain = false) {
+    if (!history) return;
+    setError('');
+    try {
+      if (action === 'copy') {
+        await history.copy(item.id, plain);
+        setCopied(item.id);
+        window.clearTimeout(copyTimer.current);
+        copyTimer.current = window.setTimeout(() => setCopied(undefined), 1500);
+      } else {
+        await history[action](item.id);
+        if (action === 'remove' && previewId === item.id) setPreview(undefined);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'The clipboard action failed.');
+    }
+  }
+
+  function chooseCategory(value: Category) {
+    setCategory(value);
+    setSelected(undefined);
+    list.current?.scrollTo({ top: 0 });
+  }
+
+  function focusItem(id: string) {
+    for (const button of list.current?.querySelectorAll<HTMLButtonElement>('[data-item-id]') ?? []) {
+      if (button.dataset.itemId === id) { button.focus(); break; }
+    }
+  }
+
+  function closePreview() {
+    setPreview(undefined);
+    if (previewId) focusItem(previewId);
+  }
+
+  function keyboard(event: React.KeyboardEvent<HTMLElement>) {
+    if (menu || settings) return;
+    if (event.key === 'Escape') {
+      if (preview) closePreview();
+      else if (query) setQuery('');
+      else if (event.target !== search.current) act('hide');
+      return;
+    }
+    const onSearch = event.target === search.current;
+    if (onSearch && event.key !== 'ArrowDown') return;
+    const index = items.findIndex((item) => item.id === selected);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (event.altKey || !items.length) return;
+      event.preventDefault();
+      const next = event.key === 'ArrowDown' ? (onSearch ? 0 : index + 1) : index - 1;
+      focusItem(items[Math.max(0, Math.min(items.length - 1, next))].id);
+    } else if (index >= 0 && event.target instanceof HTMLElement && event.target.dataset.itemId) {
+      if (event.key === 'Enter') { event.preventDefault(); void perform('copy', items[index]); }
+      if (event.key === 'Delete') { event.preventDefault(); void perform('remove', items[index]); }
+      if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+        event.preventDefault(); setMenu(items[index].id);
+      }
+    }
+  }
+
+  const control = (label: string, action: WindowAction, icon: React.ReactNode, pressed?: boolean) =>
+    <button className="icon-button" aria-label={label} title={label} aria-pressed={pressed}
+      disabled={!nativeWindow} onClick={() => act(action)}>{icon}</button>;
+
+  const state = history?.state ?? 'ready';
   return (
-    <main className={status.glass ? 'shell glass' : 'shell solid'}>
+    <main className={`shell ${status.glass ? 'glass' : 'solid'}`} data-theme={theme} onKeyDown={keyboard}>
       <header className="titlebar">
-        <h1 data-tauri-drag-region>Liquid Clipboard</h1>
-        <button type="button" aria-expanded={settings} onClick={() => setSettings(!settings)}>
-          Settings
-        </button>
-        <button type="button" aria-label="Always on top" aria-pressed={status.topmost}
-          onClick={() => act('topmost')}>Top</button>
-        <button type="button" aria-label="Minimize" onClick={() => act('minimize')}>−</button>
-        <button type="button" aria-label="Maximize or restore" onClick={() => act('maximize')}>□</button>
-        <button type="button" aria-label="Hide to tray" onClick={() => act('hide')}>×</button>
+        <div className="brand" data-tauri-drag-region>
+          <Clipboard size={17} aria-hidden data-tauri-drag-region />
+          <h1 data-tauri-drag-region>Liquid Clipboard</h1>
+        </div>
+        <div className="window-controls">
+          <button className="icon-button" aria-label="Settings" title="Settings" aria-expanded={settings}
+            onClick={() => setSettings(true)}><Settings size={16} aria-hidden /></button>
+          {control('Always on top', 'topmost', <Pin size={16} aria-hidden />, status.topmost)}
+          {control('Minimize', 'minimize', <Minus size={16} aria-hidden />)}
+          {control('Maximize or restore', 'maximize', <Square size={13} aria-hidden />)}
+          {control('Hide to tray', 'hide', <X size={17} aria-hidden />)}
+        </div>
       </header>
-      {status.hotkeyUnavailable && (
-        <p role="status" className="notice">Alt+V is already in use or unavailable. Open Liquid Clipboard from its tray icon.</p>
-      )}
+      <div className="toolbar">
+        <div className="search">
+          <Search size={17} aria-hidden />
+          <input ref={search} type="search" aria-label="Search clipboard history" placeholder="Search clipboard…"
+            value={query} onChange={(event) => setQuery(event.target.value)} />
+          {query && <button className="icon-button" aria-label="Clear search" onClick={() => { setQuery(''); search.current?.focus(); }}><X size={15} aria-hidden /></button>}
+          {!query && <kbd>Ctrl F</kbd>}
+        </div>
+        <nav className="categories" aria-label="Clipboard categories">
+          {categories.map((name) => <button key={name} type="button" aria-pressed={category === name}
+            onClick={() => chooseCategory(name)}>{name}</button>)}
+        </nav>
+      </div>
+      {status.hotkeyUnavailable && <p role="status" className="notice">Alt+V is unavailable. Open Liquid Clipboard from the system tray.</p>}
       {error && <p role="alert" className="notice">{error}</p>}
-      {settings && (
-        <section aria-label="Window settings" className="settings">
-          <button type="button" onClick={() => act('solid')}>
-            {status.glass ? 'Use solid background' : 'Use glass background'}
-          </button>
-          <button type="button" onClick={() => act('reset')}>Reset window position and size</button>
-        </section>
-      )}
+      <div className={preview ? 'history with-preview' : 'history'}>
+        {state === 'loading' ? <HistoryState title="Loading history" description="Reading local clipboard items." />
+          : state === 'error' ? <HistoryState title="History unavailable" description="Local clipboard history could not be read." />
+          : state === 'private' ? <HistoryState title="Private mode" description="Clipboard capture is off and history is hidden." />
+          : <>
+            {state === 'paused' && <p className="notice" role="status">Clipboard capture is paused.</p>}
+            {items.length ? <ul ref={list} className="history-list" aria-label="Clipboard history">
+              {items.map((item) => <ClipboardCard key={item.id} item={item} active={selected === item.id}
+                copied={copied === item.id} select={() => setSelected(item.id)}
+                preview={() => { setSelected(item.id); setPreview(item.id); }} copy={() => void perform('copy', item)}
+                pin={() => void perform('pin', item)} menu={() => setMenu(item.id)} />)}
+            </ul> : <HistoryState title={query || category !== 'All' ? 'No matching items' : 'Your history is empty'}
+              description={query || category !== 'All' ? 'Try a different search or category.' : 'Captured clipboard items will appear here.'} />}
+          </>}
+        {preview && state !== 'private' && <ItemPreview item={preview} close={closePreview} />}
+      </div>
+      <footer>
+        <span className="local"><LockKeyhole size={13} aria-hidden /> Local only</span>
+        <span className="footer-shortcuts"><kbd>↑ ↓</kbd> Navigate <kbd>↵</kbd> Copy</span>
+        <span className="count">{state === 'private' ? 0 : items.length} items</span>
+      </footer>
+      <span className="sr-only" role="status">{copied ? 'Copied to clipboard' : ''}</span>
+      {settings && <Overlay title="Settings" close={() => setSettings(false)}>
+        <label className="setting-row">Theme<select value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
+          <option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option>
+        </select></label>
+        <label className="setting-row">Show above other windows <input type="checkbox" checked={status.topmost}
+          disabled={!nativeWindow} onChange={() => act('topmost')} /></label>
+        <button className="setting-row" disabled={!nativeWindow} onClick={() => act('solid')}>
+          {status.glass ? 'Use solid background' : 'Use glass background'}
+        </button>
+        <button className="setting-row" disabled={!nativeWindow} onClick={() => act('reset')}>Reset window position and size</button>
+      </Overlay>}
+      {menu && <Overlay title="Item actions" close={() => setMenu(undefined)}>
+        <button className="setting-row" onClick={() => { setMenu(undefined); void perform('copy', menu); }}>Copy</button>
+        <button className="setting-row" onClick={() => { setMenu(undefined); setPreview(menu.id); }}>Preview</button>
+        <button className="setting-row" onClick={() => { setMenu(undefined); void perform('pin', menu); }}>{menu.pinned ? 'Unpin' : 'Pin'}</button>
+        <button className="setting-row" disabled={menu.kind === 'Images'} onClick={() => { setMenu(undefined); void perform('copy', menu, true); }}>Copy plain text</button>
+        <button className="setting-row danger" onClick={() => { setMenu(undefined); void perform('remove', menu); }}>Delete</button>
+      </Overlay>}
     </main>
   );
 }

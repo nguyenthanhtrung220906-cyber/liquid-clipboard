@@ -29,3 +29,5 @@
 | 2026-12-06 | 01 | Native Stage 01 probe (final) | PASS | Windows 24H2 build 26100; artifacts/stage01-native-probe.log. Verified tray-independent lifecycle, conflict, saved bounds, reset, drag and eight resize points. |
 | 2026-12-06 | 01 | Optical glass, live resize at extremes, tray menu; additional DPI/monitor combinations | NOT_RUN | WAITING_FOR_UAT for target desktop; hardware extensions unverified. Isolated test app and synthetic backdrop launched; artifacts/stage01-uat-status.log. |
 | 2026-12-06 | 01 | Manual Windows UAT: glass, resize and tray | PASS | User directly confirmed all three passed with no additional notes. |
+| 2026-12-06 | 02 | Frontend lint, unit, typecheck/build, Edge Playwright 13 tests | PASS | Windows; artifacts/stage02-frontend.log, stage02-playwright.log and screenshot grid. |
+| 2026-12-06 | 02 | Locked Rust fmt/clippy/test/build and native WebView2 responsive checks | PASS | Windows build 26100; artifacts/stage02-native.log and stage02-native-*.png; distinct synthetic light/dark pixel samples, no desktop screenshots. |

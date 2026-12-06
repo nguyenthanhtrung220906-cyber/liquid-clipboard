@@ -1,0 +1,32 @@
+export const categories = ['All', 'Pinned', 'Prompt', 'Terminal', 'Code', 'Link', 'Text', 'Images', 'Files'] as const;
+export type Category = typeof categories[number];
+export type ClipboardKind = Exclude<Category, 'All' | 'Pinned'>;
+
+export interface ClipboardItem {
+  id: string;
+  kind: ClipboardKind;
+  content: string;
+  source: string;
+  createdAt: number;
+  pinned: boolean;
+  imageUrl?: string;
+  files?: string[];
+}
+
+export interface ClipboardHistory {
+  items: ClipboardItem[];
+  state: 'ready' | 'loading' | 'error' | 'paused' | 'private';
+  copy(id: string, plain?: boolean): void | Promise<void>;
+  pin(id: string): void | Promise<void>;
+  remove(id: string): void | Promise<void>;
+}
+
+export function filterHistory(items: ClipboardItem[], category: Category, query: string) {
+  const term = query.trim().toLocaleLowerCase();
+  return items.filter((item) => {
+    const categoryMatches = category === 'All' || (category === 'Pinned' ? item.pinned : item.kind === category);
+    return categoryMatches && (!term || [item.content, item.kind, item.source].some(
+      (field) => field.toLocaleLowerCase().includes(term),
+    ));
+  });
+}
