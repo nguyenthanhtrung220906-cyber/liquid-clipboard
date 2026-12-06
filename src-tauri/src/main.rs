@@ -229,6 +229,9 @@ fn main() -> tauri::Result<()> {
             window_status,
             window_action,
             clipboard::clipboard_page,
+            clipboard::clipboard_detail,
+            clipboard::clipboard_copy,
+            clipboard::clipboard_category,
             clipboard::clipboard_policy,
             clipboard::clipboard_item_action,
             clipboard::clipboard_clear
@@ -253,6 +256,7 @@ fn main() -> tauri::Result<()> {
             } else {
                 data_directory
             };
+            let data_directory = clipboard::ClipboardService::data_directory(data_directory);
             app.manage(clipboard::ClipboardService::start(
                 app.handle(),
                 &data_directory,

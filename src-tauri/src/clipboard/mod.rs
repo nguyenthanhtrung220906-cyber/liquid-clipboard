@@ -6,7 +6,8 @@ mod privacy;
 mod store;
 mod windows;
 
-use model::{ItemSummary, StoredItem};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use model::{ItemSummary, Kind, StoredItem};
 use privacy::{contains_secret, Privacy};
 use serde::Serialize;
 use std::{
@@ -45,9 +46,26 @@ pub struct HistoryPage {
     state: &'static str,
     consent: bool,
     notice: Option<&'static str>,
+    next_offset: Option<u32>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Detail {
+    content: String,
+    files: Option<Vec<String>>,
+    image_url: Option<String>,
 }
 
 impl ClipboardService {
+    pub fn data_directory(directory: PathBuf) -> PathBuf {
+        if let Some(gate) = windows::synthetic_gate() {
+            directory.join(format!("workflow-test-{gate}"))
+        } else {
+            directory
+        }
+    }
+
     pub fn start(app: &AppHandle, directory: &Path) -> io::Result<Self> {
         let policy_path = directory.join("capture.json");
         let privacy = Privacy::load(&policy_path);
@@ -189,7 +207,12 @@ impl Core {
         changed
     }
 
+    #[cfg(test)]
     fn page(&self, offset: u32) -> HistoryPage {
+        self.query(offset, "All", "")
+    }
+
+    fn query(&self, offset: u32, category: &str, term: &str) -> HistoryPage {
         let privacy = self.policy.lock().expect("capture policy").privacy.clone();
         let notice = *self.notice.lock().expect("clipboard notice");
         if privacy.private || !privacy.consent {
@@ -204,6 +227,7 @@ impl Core {
                 },
                 consent: privacy.consent,
                 notice,
+                next_offset: None,
             };
         }
         let items = self
@@ -211,7 +235,7 @@ impl Core {
             .lock()
             .expect("history store")
             .as_ref()
-            .and_then(|store| store.list(100, offset).ok());
+            .and_then(|store| store.search(offset, category, term).ok());
         let privacy = &self.policy.lock().expect("capture policy").privacy;
         if privacy.private {
             return HistoryPage {
@@ -219,20 +243,23 @@ impl Core {
                 state: "private",
                 consent: privacy.consent,
                 notice,
+                next_offset: None,
             };
         }
         match items {
-            Some(items) => HistoryPage {
+            Some((items, next_offset)) => HistoryPage {
                 items,
                 state: if privacy.paused { "paused" } else { "ready" },
                 consent: privacy.consent,
                 notice,
+                next_offset,
             },
             None => HistoryPage {
                 items: Vec::new(),
                 state: "error",
                 consent: privacy.consent,
                 notice,
+                next_offset: None,
             },
         }
     }
@@ -242,11 +269,111 @@ impl Core {
 pub async fn clipboard_page(
     state: State<'_, ClipboardService>,
     offset: u32,
+    category: String,
+    query: String,
 ) -> Result<HistoryPage, String> {
+    if query.len() > 4096
+        || ![
+            "All", "Pinned", "Prompt", "Terminal", "Code", "Link", "Text", "Images", "Files",
+        ]
+        .contains(&category.as_str())
+    {
+        return Err("Invalid clipboard query.".into());
+    }
     let core = state.core.clone();
-    tauri::async_runtime::spawn_blocking(move || core.page(offset))
+    tauri::async_runtime::spawn_blocking(move || core.query(offset, &category, &query))
         .await
         .map_err(|_| "Could not load local clipboard history.".into())
+}
+
+fn item_for_action(core: &Core, id: i64) -> Result<StoredItem, &'static str> {
+    let policy = core.policy.lock().expect("capture policy");
+    if policy.privacy.private || !policy.privacy.consent {
+        return Err("History is unavailable in this capture mode.");
+    }
+    core.store
+        .lock()
+        .expect("history store")
+        .as_ref()
+        .ok_or("Clipboard history is unavailable.")?
+        .get(id)
+        .map_err(|_| "Could not read clipboard item.")?
+        .ok_or("Clipboard item no longer exists.")
+}
+
+#[tauri::command]
+pub async fn clipboard_detail(
+    state: State<'_, ClipboardService>,
+    id: String,
+) -> Result<Detail, String> {
+    let id = id.parse::<i64>().map_err(|_| "Invalid clipboard item.")?;
+    let core = state.core.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let item = item_for_action(&core, id)?;
+        let image_url = item.formats.dib.and_then(|dib| {
+            let info = windows::dib_info(&dib).ok()?;
+            let mut bmp = Vec::with_capacity(14 + dib.len());
+            bmp.extend(b"BM");
+            bmp.extend(((14 + dib.len()) as u32).to_le_bytes());
+            bmp.extend([0; 4]);
+            bmp.extend(((14 + info.pixel_offset) as u32).to_le_bytes());
+            bmp.extend(dib);
+            Some(format!("data:image/bmp;base64,{}", STANDARD.encode(bmp)))
+        });
+        Ok(Detail {
+            content: item.formats.text.unwrap_or_default(),
+            files: (!item.formats.files.is_empty()).then_some(item.formats.files),
+            image_url,
+        })
+    })
+    .await
+    .map_err(|_| "Could not read clipboard preview.")?
+}
+
+#[tauri::command]
+pub async fn clipboard_copy(
+    state: State<'_, ClipboardService>,
+    id: String,
+    plain: bool,
+) -> Result<(), String> {
+    let id = id.parse::<i64>().map_err(|_| "Invalid clipboard item.")?;
+    let core = state.core.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let item = item_for_action(&core, id)?;
+        windows::WriteTarget::create()
+            .and_then(|writer| writer.write(item.formats, plain))
+            .map_err(|_| "Could not copy clipboard item.".into())
+    })
+    .await
+    .map_err(|_| "Could not copy clipboard item.")?
+}
+
+#[tauri::command]
+pub async fn clipboard_category(
+    app: AppHandle,
+    state: State<'_, ClipboardService>,
+    id: String,
+    kind: Option<Kind>,
+) -> Result<(), String> {
+    let id = id.parse::<i64>().map_err(|_| "Invalid clipboard item.")?;
+    let core = state.core.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let policy = core.policy.lock().expect("capture policy");
+        if policy.privacy.private || !policy.privacy.consent {
+            return Err("History is unavailable in this capture mode.");
+        }
+        core.store
+            .lock()
+            .expect("history store")
+            .as_mut()
+            .ok_or("Clipboard history is unavailable.")?
+            .set_kind(id, kind)
+            .map_err(|_| "Could not change clipboard category.")
+    })
+    .await
+    .map_err(|_| "Could not change clipboard category.")??;
+    let _ = app.emit("clipboard-updated", ());
+    Ok(())
 }
 
 #[tauri::command]

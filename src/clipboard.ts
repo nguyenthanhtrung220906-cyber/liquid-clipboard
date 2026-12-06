@@ -23,6 +23,11 @@ export interface ClipboardHistory {
   notice?: string | null;
   canCopy?: boolean;
   policy?(action: 'consent' | 'pause' | 'resume' | 'private' | 'leave-private'): Promise<void>;
+  setQuery?(category: Category, query: string): void;
+  loadMore?(): void;
+  hasMore?: boolean;
+  detail?(id: string): Promise<Pick<ClipboardItem, 'content' | 'files' | 'imageUrl'>>;
+  setKind?(id: string, kind: ClipboardKind | null): Promise<void>;
 }
 
 export function filterHistory(items: ClipboardItem[], category: Category, query: string) {

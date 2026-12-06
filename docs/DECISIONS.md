@@ -11,3 +11,5 @@
 
 - Stage 03 uses user-scoped Windows DPAPI for the whole serialized item and per-store random BLAKE3 key. SQLite retains timestamps, pin bits and keyed fingerprints outside the encrypted record. No plaintext index or logs. The 256 MiB ciphertext budget leaves space below a 272 MiB SQLite main-file page cap. WAL checkpoints run automatically; the WAL can transiently grow during large writes. Logical deletion and DPAPI do not protect against another process able to act as the same Windows user.
 - Capture copies supported formats while the clipboard is open on a worker. OS exclusion formats and excluded-source checks precede clipboard payload reads. Size and secret heuristics precede all persistent item writes. Unavailable or unknown source metadata does not disable the other checks.
+
+- Optional paste automation is deferred. The clipboard manager copies on an explicit action and does not send keystrokes to another app.

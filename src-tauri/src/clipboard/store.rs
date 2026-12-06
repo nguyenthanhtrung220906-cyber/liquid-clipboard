@@ -1,6 +1,6 @@
 use super::{
     crypto,
-    model::{ItemSummary, StoredItem, RECORD_LIMIT},
+    model::{ItemSummary, Kind, StoredItem, RECORD_LIMIT},
 };
 use bincode::Options;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
@@ -132,6 +132,7 @@ impl Store {
         Ok(CaptureResult::Stored)
     }
 
+    #[cfg(test)]
     pub fn list(&self, limit: u32, offset: u32) -> StoreResult<Vec<ItemSummary>> {
         let mut query = self.connection.prepare(
             "SELECT id, updated, pinned, ciphertext FROM history ORDER BY updated DESC, id DESC LIMIT ? OFFSET ?"
@@ -151,6 +152,81 @@ impl Store {
             }
         }
         Ok(results)
+    }
+
+    pub fn get(&self, id: i64) -> StoreResult<Option<StoredItem>> {
+        self.connection
+            .query_row("SELECT ciphertext FROM history WHERE id = ?", [id], |row| {
+                row.get::<_, Vec<u8>>(0)
+            })
+            .optional()?
+            .map(|ciphertext| decode(&ciphertext))
+            .transpose()
+    }
+
+    pub fn search(
+        &self,
+        offset: u32,
+        category: &str,
+        term: &str,
+    ) -> StoreResult<(Vec<ItemSummary>, Option<u32>)> {
+        let mut statement = self.connection.prepare(
+            "SELECT id, updated, pinned, ciphertext FROM history ORDER BY updated DESC, id DESC LIMIT 128 OFFSET ?"
+        )?;
+        let mut rows = statement.query([offset])?;
+        let query = term.trim().to_lowercase();
+        let mut scanned = 0;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            scanned += 1;
+            let pinned: bool = row.get(2)?;
+            if category == "Pinned" && !pinned {
+                continue;
+            }
+            let ciphertext: Vec<u8> = row.get(3)?;
+            let item = decode(&ciphertext)?;
+            let kind = format!("{:?}", item.kind());
+            if category != "All" && category != "Pinned" && category != kind {
+                continue;
+            }
+            if !query.is_empty()
+                && !kind.to_lowercase().contains(&query)
+                && !text_matches(item.source.as_deref(), &query)
+                && !text_matches(item.formats.text.as_deref(), &query)
+                && !item
+                    .formats
+                    .files
+                    .iter()
+                    .any(|file| text_matches(Some(file), &query))
+            {
+                continue;
+            }
+            let mut summary = item.summary(row.get(0)?, row.get(1)?, pinned);
+            if summary.content.len() > 1024 {
+                summary.content = summary.content.chars().take(512).collect();
+            }
+            summary.files = None;
+            items.push(summary);
+            if items.len() == 40 {
+                break;
+            }
+        }
+        let next = (scanned == 128 || items.len() == 40).then_some(offset.saturating_add(scanned));
+        Ok((items, next))
+    }
+
+    pub fn set_kind(&mut self, id: i64, kind: Option<Kind>) -> StoreResult<()> {
+        let mut item = self
+            .get(id)?
+            .ok_or_else(|| io::Error::other("Item unavailable"))?;
+        item.override_kind = kind;
+        let plaintext = Zeroizing::new(codec().serialize(&item)?);
+        let ciphertext = crypto::protect(&plaintext)?;
+        self.connection.execute(
+            "UPDATE history SET ciphertext = ? WHERE id = ?",
+            params![ciphertext, id],
+        )?;
+        Ok(())
     }
 
     pub fn toggle_pin(&mut self, id: i64) -> StoreResult<()> {
@@ -174,6 +250,15 @@ impl Store {
             .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
         Ok(())
     }
+}
+
+fn text_matches(value: Option<&str>, query: &str) -> bool {
+    value.is_some_and(|text| text.to_lowercase().contains(query))
+}
+
+fn decode(ciphertext: &[u8]) -> StoreResult<StoredItem> {
+    let plaintext = crypto::unprotect(ciphertext)?;
+    Ok(codec().deserialize(&plaintext)?)
 }
 
 pub fn now() -> i64 {
@@ -271,6 +356,28 @@ mod tests {
         fs::write(&path, bytes)?;
         assert!(Store::open(&path).is_err());
         assert_eq!(fs::read(&path)?, bytes);
+        Ok(())
+    }
+
+    #[test]
+    fn search_pages_past_nonmatching_encrypted_rows() -> StoreResult<()> {
+        let directory = tempfile::tempdir()?;
+        let mut store = Store::open(&directory.path().join("pages.sqlite3"))?;
+        let limits = Limits::default();
+        let start = now();
+        store.record(item("oldest test match"), limits, start)?;
+        for index in 1..=129 {
+            store.record(
+                item(&format!("synthetic row {index}")),
+                limits,
+                start + index,
+            )?;
+        }
+        let (first, offset) = store.search(0, "All", "oldest test match")?;
+        assert!(first.is_empty());
+        let (next, end) = store.search(offset.expect("cursor"), "All", "oldest test match")?;
+        assert_eq!(next.len(), 1);
+        assert_eq!(end, None);
         Ok(())
     }
 

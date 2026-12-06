@@ -1,11 +1,11 @@
 ﻿{
-    "current_stage":  "03",
+    "current_stage":  "04",
     "stage_statuses":  {
                            "00":  "PASS",
                            "01":  "PASS",
                            "02":  "PASS",
                            "03":  "PASS",
-                           "04":  "NOT_STARTED",
+                           "04":  "PASS",
                            "05":  "NOT_STARTED",
                            "06":  "NOT_STARTED",
                            "07":  "NOT_STARTED"
@@ -28,12 +28,13 @@
                             "Implemented responsive Liquid Glass UI with separate synthetic fixture and passed Edge/WebView2 Stage 02 gate",
                             "Implemented clipboard listener and worker, Windows format parsing, consent/pause/private policy, DPAPI-protected SQLite and native history IPC",
                             "Passed six Rust tests, frontend lint/unit/build, 13 Edge regression tests and native consent smoke",
-                            "Passed authorized synthetic Windows clipboard integration for Unicode, DIB, file drop, filtering, dedupe, contention and restart; fixture clipboard cleared under marker guard"
+                            "Passed authorized synthetic Windows clipboard integration for Unicode, DIB, file drop, filtering, dedupe, contention and restart; fixture clipboard cleared under marker guard",
+                            "Connected paginated encrypted history query, full preview, original-format copy, category override, pin and delete to native IPC"
                         ],
     "pending_tasks":  [
-                          "Begin Stage 04 workflow implementation"
+                          "Begin Stage 05 settings and security"
                       ],
-    "next_action":  "Start Stage 04 per prompts/04-workflow.md.",
+    "next_action":  "Begin Stage 05 per prompts/05-settings-security.md.",
     "last_verified_commands":  [
                                    "npm.cmd install --no-audit --no-fund --fetch-retries=0",
                                    "npm.cmd ls --depth=0",
@@ -51,11 +52,12 @@
                                    "artifacts/stage01-native-probe.ps1 (Windows UIA and HWND checks)",
                                    "Stage 02 npm lint/test/build, Playwright 13 tests, locked Rust fmt/clippy/test/build, native Stage 02 WebView2 probe",
                                    "Stage 03 npm lint/test/build, Edge Playwright 13 tests, locked Rust clippy/test/build, native consent smoke",
-                                   "Native marker-guarded Windows clipboard integration, exit 0"
+                                   "Native marker-guarded Windows clipboard integration, exit 0",
+                                   "Stage 04 Windows two-app workflow; native 3-format roundtrip; frontend and Rust regressions"
                                ],
     "known_issues":  [
                          "Additional DPI and monitor combinations not run."
                      ],
-    "updated_at":  "2026-12-06T19:53:52.6998865+07:00",
-    "last_commit":  "a1aa74b3fce3ec8ba5232e25bf8a8fb0f12a7416"
+    "updated_at":  "2026-12-06T20:00:38.2722026+07:00",
+    "last_commit":  "c21b2a276473e58b5a2939d4973ddf4bc74a03cd"
 }

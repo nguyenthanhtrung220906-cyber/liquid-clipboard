@@ -283,10 +283,17 @@ fn test_capture(
         let rows = core.page(0).items;
         assert_eq!(rows.len(), 3);
         assert!(rows.iter().any(|row| row.kind == Kind::Images));
-        assert!(rows.iter().any(|row| row
-            .files
+        let file = rows
+            .iter()
+            .find(|row| row.kind == Kind::Files)
+            .expect("file capture");
+        let store = core.store.lock().unwrap();
+        let capture = store
             .as_ref()
-            .is_some_and(|files| files[0] == "C:\\Synthetic\\fixture.txt")));
+            .unwrap()
+            .get(file.id.parse()?)?
+            .expect("stored files");
+        assert_eq!(capture.formats.files, ["C:\\Synthetic\\fixture.txt"]);
     }
     // SAFETY: registration creates format IDs without opening the clipboard.
     let history_marker =
@@ -352,8 +359,69 @@ fn test_capture(
         "Synthetic rapid final clipboard event"
     );
     assert_eq!(core.page(0).items.len(), 6);
+    let text_row = core
+        .page(0)
+        .items
+        .into_iter()
+        .find(|row| row.content == text)
+        .expect("text row");
+    {
+        let store = core.store.lock().unwrap();
+        let store = store.as_ref().unwrap();
+        assert_eq!(store.search(0, "Text", "nội dung")?.0.len(), 1);
+    }
+    for kind in [model::Kind::Text, model::Kind::Images, model::Kind::Files] {
+        let row = if kind == model::Kind::Text {
+            text_row.id.clone()
+        } else {
+            core.page(0)
+                .items
+                .into_iter()
+                .find(|row| row.kind == kind)
+                .expect("roundtrip row")
+                .id
+        };
+        let stored = core
+            .store
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .get(row.parse()?)?
+            .unwrap();
+        while updates.try_recv().is_ok() {}
+        let target = windows::WriteTarget::create()?;
+        target.write(stored.formats, false)?;
+        updates.recv_timeout(Duration::from_secs(3))?;
+        assert!(
+            !core.capture_latest(&mut processed),
+            "own write must not append to history"
+        );
+        let current = windows::read_own_fixture()
+            .map_err(|_| io::Error::other("Native roundtrip read failed"))?;
+        let expected = core
+            .store
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .get(row.parse()?)?
+            .unwrap();
+        assert_eq!(current.formats, expected.formats);
+    }
+    {
+        let mut guard = core.store.lock().unwrap();
+        let store = guard.as_mut().unwrap();
+        let id = text_row.id.parse()?;
+        store.set_kind(id, Some(model::Kind::Prompt))?;
+        store.toggle_pin(id)?;
+        assert_eq!(store.search(0, "Prompt", "nội dung")?.0.len(), 1);
+        assert_eq!(store.search(0, "Pinned", "nội dung")?.0.len(), 1);
+        store.remove(id)?;
+        assert!(store.get(id)?.is_none());
+    }
     drop(listener);
     drop(core);
-    assert_eq!(Store::open(&path)?.list(10, 0)?.len(), 6);
+    assert_eq!(Store::open(&path)?.list(10, 0)?.len(), 5);
     Ok(())
 }

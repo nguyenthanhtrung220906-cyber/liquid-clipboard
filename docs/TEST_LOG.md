@@ -36,3 +36,5 @@
 | 2026-12-06 | 03 | Native clipboard integration on isolated station | FAIL | Win32 station creation rejected with 183 then 5; clipboard untouched. artifacts/stage03-station-name-conflict.log and stage03-isolated-clipboard.log. |
 | 2026-12-06 | 03 | Marker-guarded interactive clipboard integration | NOT_RUN | Explicit user authorization pending because current clipboard contents would be replaced. |
 | 2026-12-06 | 03 | Authorized Windows clipboard integration | PASS | Synthetic fixtures, temporary SQLite, marker-guarded reads and cleanup. artifacts/stage03-interactive-clipboard.log. |
+| 2026-12-06 | 04 | Native roundtrip and two-app workflow | PASS | Unicode/DIB/HDROP roundtrips, separate Windows Forms read of the full marked text, query/preview/category/pin/delete, no duplicate. artifacts/stage04-native-workflow.log. |
+| 2026-12-06 | 04 | Frontend and Rust regression | PASS | Lint, typecheck, unit, build, Edge 13, Rust Clippy/unit and encrypted pagination. |

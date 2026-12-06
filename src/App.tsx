@@ -2,7 +2,7 @@ import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from '
 import {
   Clipboard, LockKeyhole, Minus, Pin, Search, Settings, Square, X,
 } from 'lucide-react';
-import { categories, filterHistory, type Category, type ClipboardHistory, type ClipboardItem } from './clipboard';
+import { categories, filterHistory, type Category, type ClipboardHistory, type ClipboardItem, type ClipboardKind } from './clipboard';
 import { ClipboardCard, HistoryState, ItemPreview, Overlay } from './History';
 
 export interface WindowStatus {
@@ -31,13 +31,33 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
   const [selected, setSelected] = useState<string>();
   const [previewId, setPreview] = useState<string>();
   const [menuId, setMenu] = useState<string>();
+  const [deleteItem, setDeleteItem] = useState<ClipboardItem>();
+  const [detail, setDetail] = useState<{ id: string; data: Partial<ClipboardItem> }>();
   const [copied, setCopied] = useState<string>();
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const copyTimer = useRef<number>(undefined);
-  const items = filterHistory(history?.items ?? [], category, term);
+  const items = history?.setQuery ? history.items : filterHistory(history?.items ?? [], category, term);
   const preview = history?.state !== 'private' && history?.items.find((item) => item.id === previewId);
   const menu = history?.state !== 'private' && history?.items.find((item) => item.id === menuId);
+  const previewDetail = preview && (detail?.id === preview.id ? { ...preview, ...detail.data } : preview);
+  const setNativeQuery = history?.setQuery;
+  const loadDetail = history?.detail;
+
+  useEffect(() => {
+    if (!setNativeQuery) return;
+    const timer = window.setTimeout(() => setNativeQuery(category, query), 120);
+    return () => window.clearTimeout(timer);
+  }, [category, query, setNativeQuery]);
+
+  useEffect(() => {
+    if (!previewId || !loadDetail || history?.state === 'private') return;
+    let active = true;
+    void loadDetail(previewId).then((data) => {
+      if (active) setDetail({ id: previewId, data });
+    }).catch(() => { if (active) setError('Could not load full preview.'); });
+    return () => { active = false; };
+  }, [previewId, loadDetail, history?.state]);
 
   useEffect(() => {
     if (!nativeWindow) return;
@@ -54,7 +74,7 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
   }, [nativeWindow]);
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
   useLayoutEffect(() => {
-    if (settings || menu) return;
+    if (settings || menu || deleteItem) return;
     const focusSearch = (event: KeyboardEvent) => {
       if (!event.ctrlKey || event.key.toLowerCase() !== 'f') return;
       event.preventDefault();
@@ -63,7 +83,7 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
     };
     window.addEventListener('keydown', focusSearch);
     return () => window.removeEventListener('keydown', focusSearch);
-  }, [settings, menu]);
+  }, [settings, menu, deleteItem]);
 
   function act(action: WindowAction) {
     setError('');
@@ -97,6 +117,8 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
       setMenu(undefined);
       setSelected(undefined);
       setQuery('');
+      setDetail(undefined);
+      setDeleteItem(undefined);
     }
     void history?.policy?.(action).catch((reason: unknown) => {
       setError(typeof reason === 'string' ? reason : 'Could not change capture preferences.');
@@ -117,11 +139,12 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
 
   function closePreview() {
     setPreview(undefined);
+    setDetail(undefined);
     if (previewId) focusItem(previewId);
   }
 
   function keyboard(event: React.KeyboardEvent<HTMLElement>) {
-    if (menu || settings) return;
+    if (menu || settings || deleteItem) return;
     if (event.key === 'Escape') {
       if (preview) closePreview();
       else if (query) setQuery('');
@@ -138,7 +161,7 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
       focusItem(items[Math.max(0, Math.min(items.length - 1, next))].id);
     } else if (index >= 0 && event.target instanceof HTMLElement && event.target.dataset.itemId) {
       if (event.key === 'Enter') { event.preventDefault(); void perform('copy', items[index]); }
-      if (event.key === 'Delete') { event.preventDefault(); void perform('remove', items[index]); }
+      if (event.key === 'Delete') { event.preventDefault(); setDeleteItem(items[index]); }
       if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
         event.preventDefault(); setMenu(items[index].id);
       }
@@ -200,15 +223,16 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
                 copied={copied === item.id} canCopy={history?.canCopy !== false} select={() => setSelected(item.id)}
                 preview={() => { setSelected(item.id); setPreview(item.id); }} copy={() => void perform('copy', item)}
                 pin={() => void perform('pin', item)} menu={() => setMenu(item.id)} />)}
+              {history?.hasMore && <li><button className="setting-row" onClick={history.loadMore}>Load more</button></li>}
             </ul> : <HistoryState title={query || category !== 'All' ? 'No matching items' : 'Your history is empty'}
               description={query || category !== 'All' ? 'Try a different search or category.' : 'Captured clipboard items will appear here.'} />}
           </>}
-        {preview && state !== 'private' && <ItemPreview item={preview} close={closePreview} />}
+        {previewDetail && state !== 'private' && <ItemPreview item={previewDetail} close={closePreview} />}
       </div>
       <footer>
         <span className="local"><LockKeyhole size={13} aria-hidden /> Local only</span>
         <span className="footer-shortcuts"><kbd>↑ ↓</kbd> Navigate <kbd>↵</kbd> Copy</span>
-        <span className="count">{state === 'private' ? 0 : items.length} items</span>
+        <span className="count">{state === 'private' ? 0 : items.length}{history?.hasMore && state !== 'private' ? '+' : ''} items</span>
       </footer>
       <span className="sr-only" role="status">{copied ? 'Copied to clipboard' : ''}</span>
       {settings && <Overlay title="Settings" close={() => setSettings(false)}>
@@ -237,7 +261,20 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
         <button className="setting-row" onClick={() => { setMenu(undefined); setPreview(menu.id); }}>Preview</button>
         <button className="setting-row" onClick={() => { setMenu(undefined); void perform('pin', menu); }}>{menu.pinned ? 'Unpin' : 'Pin'}</button>
         <button className="setting-row" disabled={menu.kind === 'Images' || history?.canCopy === false} onClick={() => { setMenu(undefined); void perform('copy', menu, true); }}>Copy plain text</button>
-        <button className="setting-row danger" onClick={() => { setMenu(undefined); void perform('remove', menu); }}>Delete</button>
+        {history?.setKind && <label className="setting-row">Category<select defaultValue={menu.kind} onChange={(event) => {
+          const value = event.target.value;
+          void history.setKind?.(menu.id, value === 'Automatic' ? null : value as ClipboardKind)
+            .catch(() => setError('Could not change item category.'));
+          setMenu(undefined);
+        }}>
+          <option value="Automatic">Automatic</option>
+          {categories.slice(2).map((name) => <option key={name}>{name}</option>)}
+        </select></label>}
+        <button className="setting-row danger" onClick={() => { setMenu(undefined); setDeleteItem(menu); }}>Delete</button>
+      </Overlay>}
+      {deleteItem && state !== 'private' && <Overlay title="Delete clipboard item?" close={() => setDeleteItem(undefined)}>
+        <button className="setting-row" onClick={() => setDeleteItem(undefined)}>Cancel</button>
+        <button className="setting-row danger" onClick={() => { void perform('remove', deleteItem); setDeleteItem(undefined); }}>Delete item</button>
       </Overlay>}
     </main>
   );

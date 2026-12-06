@@ -127,10 +127,13 @@ pub struct ItemSummary {
 }
 
 impl StoredItem {
+    pub fn kind(&self) -> Kind {
+        self.override_kind
+            .unwrap_or_else(|| self.formats.classify())
+    }
+
     pub fn summary(self, id: i64, timestamp: i64, pinned: bool) -> ItemSummary {
-        let kind = self
-            .override_kind
-            .unwrap_or_else(|| self.formats.classify());
+        let kind = self.kind();
         let files = (!self.formats.files.is_empty()).then_some(self.formats.files);
         let content = match kind {
             Kind::Images => "Clipboard image".into(),

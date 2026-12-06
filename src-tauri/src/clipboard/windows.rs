@@ -5,11 +5,11 @@ use std::{
     thread,
 };
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, HANDLE},
+    Foundation::{CloseHandle, GlobalFree, HANDLE},
     System::{
         DataExchange::*,
         LibraryLoader::GetModuleHandleW,
-        Memory::{GlobalLock, GlobalSize, GlobalUnlock},
+        Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE},
         Threading::{
             GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
             PROCESS_QUERY_LIMITED_INFORMATION,
@@ -140,6 +140,29 @@ pub fn sequence() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
 }
 
+pub fn synthetic_gate() -> Option<String> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    std::env::var("LIQUID_CLIPBOARD_SYNTHETIC_GATE")
+        .ok()
+        .filter(|id| {
+            !id.is_empty() && id.len() <= 12 && id.bytes().all(|byte| byte.is_ascii_digit())
+        })
+}
+
+fn gate_format() -> Option<u32> {
+    static FORMAT: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    *FORMAT.get_or_init(|| {
+        let name: Vec<u16> = format!("LiquidClipboard.WorkFlow.{}", synthetic_gate()?)
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        // SAFETY: name is a local, null-terminated UTF-16 format identifier.
+        Some(unsafe { RegisterClipboardFormatW(name.as_ptr()) })
+    })
+}
+
 pub enum ReadError {
     Busy,
     Denied,
@@ -162,6 +185,18 @@ impl Drop for ClipboardGuard {
 }
 
 pub fn read(excluded: impl FnOnce(Option<&str>) -> bool) -> Result<Snapshot, ReadError> {
+    read_impl(excluded, false)
+}
+
+#[cfg(test)]
+pub fn read_own_fixture() -> Result<Snapshot, ReadError> {
+    read_impl(|_| false, true)
+}
+
+fn read_impl(
+    excluded: impl FnOnce(Option<&str>) -> bool,
+    include_own: bool,
+) -> Result<Snapshot, ReadError> {
     // SAFETY: OpenClipboard/CloseClipboard are paired on the current worker.
     // Read formats hold the clipboard locked; all data retained is copied before release.
     unsafe {
@@ -169,6 +204,15 @@ pub fn read(excluded: impl FnOnce(Option<&str>) -> bool) -> Result<Snapshot, Rea
             return Err(ReadError::Busy);
         }
         let _guard = ClipboardGuard;
+        if gate_format()
+            .is_some_and(|marker| marker == 0 || IsClipboardFormatAvailable(marker) == 0)
+        {
+            return Err(ReadError::Denied);
+        }
+        if !include_own && own_marker().is_ok_and(|marker| IsClipboardFormatAvailable(marker) != 0)
+        {
+            return Err(ReadError::Denied);
+        }
         #[cfg(test)]
         if FIXTURE_MARKER.get() != 0 && IsClipboardFormatAvailable(FIXTURE_MARKER.get()) == 0 {
             return Err(ReadError::Denied);
@@ -284,6 +328,7 @@ fn decode_dib(bytes: &[u8]) -> Result<Vec<u8>, ReadError> {
 
 pub struct DibInfo {
     pub end: usize,
+    pub pixel_offset: usize,
 }
 
 pub fn dib_info(bytes: &[u8]) -> Result<DibInfo, ReadError> {
@@ -333,9 +378,10 @@ pub fn dib_info(bytes: &[u8]) -> Result<DibInfo, ReadError> {
     } else {
         0
     };
-    let end = header
+    let pixel_offset = header
         .saturating_add(masks)
-        .saturating_add(palette.saturating_mul(4))
+        .saturating_add(palette.saturating_mul(4));
+    let end = pixel_offset
         .saturating_add(stride.saturating_mul(height))
         .max(profile_end);
     if end > BITMAP_LIMIT {
@@ -344,7 +390,172 @@ pub fn dib_info(bytes: &[u8]) -> Result<DibInfo, ReadError> {
     if end > bytes.len() {
         return Err(ReadError::Invalid);
     }
-    Ok(DibInfo { end })
+    Ok(DibInfo { end, pixel_offset })
+}
+pub struct WriteTarget {
+    hwnd: windows_sys::Win32::Foundation::HWND,
+}
+
+impl WriteTarget {
+    pub fn create() -> io::Result<Self> {
+        // SAFETY: this message-only window is created and destroyed on the calling thread.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                0,
+                windows_sys::w!("Static"),
+                ptr::null(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                ptr::null_mut(),
+                GetModuleHandleW(ptr::null()),
+                ptr::null(),
+            )
+        };
+        if hwnd.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self { hwnd })
+    }
+
+    pub fn write(&self, formats: Formats, plain: bool) -> io::Result<()> {
+        let mut chunks = Vec::new();
+        if let Some(text) = formats.text {
+            chunks.push(PreparedMemory::new(CF_UNICODETEXT, &wide_bytes(&text))?);
+        } else if plain && !formats.files.is_empty() {
+            chunks.push(PreparedMemory::new(
+                CF_UNICODETEXT,
+                &wide_bytes(&formats.files.join("\r\n")),
+            )?);
+        }
+        if !plain {
+            if let Some(dib) = formats.dib {
+                chunks.push(PreparedMemory::new(
+                    if formats.dib_v5 { CF_DIBV5 } else { CF_DIB },
+                    &dib,
+                )?);
+            }
+            if !formats.files.is_empty() {
+                let mut paths = vec![0u8; 20];
+                paths[..4].copy_from_slice(&20u32.to_le_bytes());
+                paths[16..20].copy_from_slice(&1u32.to_le_bytes());
+                for file in formats.files {
+                    paths.extend(wide_bytes(&file));
+                }
+                paths.extend([0, 0]);
+                chunks.push(PreparedMemory::new(CF_HDROP, &paths)?);
+            }
+        }
+        if chunks.is_empty() {
+            return Err(io::Error::other("No supported clipboard format"));
+        }
+        chunks.insert(0, PreparedMemory::new(own_marker()?, &[1])?);
+        if let Some(marker) = gate_format() {
+            if marker == 0 {
+                return Err(io::Error::other("Synthetic format not registered"));
+            }
+            chunks.insert(0, PreparedMemory::new(marker, &[1])?);
+        }
+        #[cfg(test)]
+        if FIXTURE_MARKER.get() != 0 {
+            chunks.push(PreparedMemory::new(FIXTURE_MARKER.get(), &[1])?);
+        }
+        let mut opened = false;
+        for delay in [0, 8, 24, 60] {
+            if delay != 0 {
+                thread::sleep(std::time::Duration::from_millis(delay));
+            }
+            // SAFETY: the window is owned by this calling thread.
+            if unsafe { OpenClipboard(self.hwnd) } != 0 {
+                opened = true;
+                break;
+            }
+        }
+        if !opened {
+            return Err(io::Error::last_os_error());
+        }
+        let _guard = ClipboardGuard;
+        // SAFETY: successful OpenClipboard above grants exclusive clipboard access.
+        if unsafe { EmptyClipboard() } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        for chunk in chunks {
+            chunk.publish()?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for WriteTarget {
+    fn drop(&mut self) {
+        // SAFETY: the window is owned by the creating thread.
+        unsafe { DestroyWindow(self.hwnd) };
+    }
+}
+
+fn wide_bytes(value: &str) -> Vec<u8> {
+    value
+        .encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+fn own_marker() -> io::Result<u32> {
+    // SAFETY: the static string is terminated and is shared only as a format identifier.
+    let marker =
+        unsafe { RegisterClipboardFormatW(windows_sys::w!("LiquidClipboard.NativeWriter.v1")) };
+    if marker == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(marker)
+    }
+}
+
+struct PreparedMemory {
+    format: u32,
+    handle: HANDLE,
+}
+
+impl PreparedMemory {
+    fn new(format: u32, bytes: &[u8]) -> io::Result<Self> {
+        // SAFETY: an owned moveable global memory block of the requested size is locked during copying.
+        unsafe {
+            let handle = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
+            if handle.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let memory = Self { format, handle };
+            let target = GlobalLock(handle);
+            if target.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            ptr::copy_nonoverlapping(bytes.as_ptr(), target.cast(), bytes.len());
+            GlobalUnlock(handle);
+            Ok(memory)
+        }
+    }
+
+    fn publish(mut self) -> io::Result<()> {
+        // SAFETY: the caller holds the clipboard lock. Ownership transfers only on success.
+        if unsafe { SetClipboardData(self.format, self.handle) }.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        self.handle = ptr::null_mut();
+        Ok(())
+    }
+}
+
+impl Drop for PreparedMemory {
+    fn drop(&mut self) {
+        if !self.handle.is_null() {
+            // SAFETY: the block is owned until SetClipboardData transfers it.
+            unsafe { GlobalFree(self.handle) };
+        }
+    }
 }
 
 /// HDROP belongs to the open clipboard and is read only while it is open.
