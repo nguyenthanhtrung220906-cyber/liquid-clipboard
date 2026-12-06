@@ -1,4 +1,8 @@
 use super::model::{Formats, BITMAP_LIMIT, FILE_BYTES_LIMIT, FILE_LIMIT, TEXT_LIMIT};
+use std::sync::{
+    atomic::{AtomicBool, AtomicU32, Ordering},
+    Arc,
+};
 use std::{
     io, mem, ptr, slice,
     sync::mpsc::{self, Receiver, TrySendError},
@@ -10,6 +14,10 @@ use windows_sys::Win32::{
         DataExchange::*,
         LibraryLoader::GetModuleHandleW,
         Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE},
+        RemoteDesktop::{
+            WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
+            NOTIFY_FOR_THIS_SESSION,
+        },
         Threading::{
             GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
             PROCESS_QUERY_LIMITED_INFORMATION,
@@ -17,6 +25,13 @@ use windows_sys::Win32::{
     },
     UI::{Shell::DragQueryFileW, WindowsAndMessaging::*},
 };
+
+#[derive(Default)]
+pub struct Session {
+    pub locked: AtomicBool,
+    pub sequence: AtomicU32,
+    pub generation: AtomicU32,
+}
 
 pub const CF_UNICODETEXT: u32 = 13;
 pub const CF_DIB: u32 = 8;
@@ -40,16 +55,24 @@ pub struct Listener {
 }
 
 impl Listener {
+    #[cfg(test)]
     pub fn start() -> io::Result<(Self, Receiver<()>)> {
-        Self::start_impl(None)
+        Self::start_impl(None, None)
+    }
+
+    pub fn start_with_session(session: Arc<Session>) -> io::Result<(Self, Receiver<()>)> {
+        Self::start_impl(None, Some(session))
     }
 
     #[cfg(test)]
     pub fn start_on_test_desktop(desktop: usize) -> io::Result<(Self, Receiver<()>)> {
-        Self::start_impl(Some(desktop))
+        Self::start_impl(Some(desktop), None)
     }
 
-    fn start_impl(desktop: Option<usize>) -> io::Result<(Self, Receiver<()>)> {
+    fn start_impl(
+        desktop: Option<usize>,
+        session: Option<Arc<Session>>,
+    ) -> io::Result<(Self, Receiver<()>)> {
         let (updates, receiver) = mpsc::sync_channel(1);
         let (ready, registration) = mpsc::sync_channel(1);
         let thread = thread::Builder::new()
@@ -71,7 +94,7 @@ impl Listener {
                     let window = CreateWindowExW(
                         0,
                         class,
-                        ptr::null(),
+                        windows_sys::w!("Liquid Clipboard Notification Listener"),
                         0,
                         0,
                         0,
@@ -92,13 +115,33 @@ impl Listener {
                         let _ = ready.send(Err(error));
                         return;
                     }
+                    let session_registered = session.is_some()
+                        && WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION) != 0;
                     if ready.send(Ok(GetCurrentThreadId())).is_ok() {
                         let mut msg: MSG = mem::zeroed();
                         while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
                             if msg.message == STOP {
                                 break;
                             }
-                            if msg.hwnd == window && msg.message == WM_CLIPBOARDUPDATE {
+                            if msg.hwnd == window
+                                && msg.message == WM_WTSSESSION_CHANGE
+                                && session.is_some()
+                            {
+                                if let Some(session) = &session {
+                                    match msg.wParam as u32 {
+                                        WTS_SESSION_LOCK | WTS_SESSION_UNLOCK => {
+                                            session.sequence.store(sequence(), Ordering::Relaxed);
+                                            session.locked.store(
+                                                msg.wParam as u32 == WTS_SESSION_LOCK,
+                                                Ordering::Release,
+                                            );
+                                            session.generation.fetch_add(1, Ordering::Release);
+                                            let _ = updates.try_send(());
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                            } else if msg.hwnd == window && msg.message == WM_CLIPBOARDUPDATE {
                                 if let Err(TrySendError::Disconnected(())) = updates.try_send(()) {
                                     break;
                                 }
@@ -107,6 +150,9 @@ impl Listener {
                                 DispatchMessageW(&msg);
                             }
                         }
+                    }
+                    if session_registered {
+                        WTSUnRegisterSessionNotification(window);
                     }
                     RemoveClipboardFormatListener(window);
                     DestroyWindow(window);

@@ -32,6 +32,7 @@ pub struct Limits {
     pub bytes: u64,
 }
 
+#[cfg(test)]
 impl Default for Limits {
     fn default() -> Self {
         Self {
@@ -248,6 +249,21 @@ impl Store {
         )?;
         self.connection
             .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        Ok(())
+    }
+
+    pub fn prune(&mut self, limits: Limits, now: i64) -> StoreResult<()> {
+        let tx = self.connection.transaction()?;
+        prune_age_and_count(
+            &tx,
+            Limits {
+                count: limits.count.saturating_add(1),
+                ..limits
+            },
+            now,
+        )?;
+        let _ = reserve_budget(&tx, limits.bytes, 0)?;
+        tx.commit()?;
         Ok(())
     }
 }

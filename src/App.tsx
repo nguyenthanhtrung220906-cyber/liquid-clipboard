@@ -4,16 +4,23 @@ import {
 } from 'lucide-react';
 import { categories, filterHistory, type Category, type ClipboardHistory, type ClipboardItem, type ClipboardKind } from './clipboard';
 import { ClipboardCard, HistoryState, ItemPreview, Overlay } from './History';
+import { CaptureSettings } from './CaptureSettings';
 
 export interface WindowStatus {
   topmost: boolean;
   glass: boolean;
   hotkeyUnavailable: boolean;
+  hotkey?: string;
+  theme?: Theme;
+  tint?: string;
+  startup?: boolean;
+  version?: string;
 }
 export type WindowAction = 'hide' | 'minimize' | 'maximize' | 'topmost' | 'solid' | 'reset';
 export interface NativeWindow {
   status(): Promise<WindowStatus>;
   action(action: WindowAction): Promise<void>;
+  preference(key: 'hotkey' | 'theme' | 'tint' | 'startup', value: string): Promise<void>;
   subscribe(onStatus: (status: WindowStatus) => void, openSettings: () => void,
     onError: (message: string) => void): () => void;
 }
@@ -23,6 +30,9 @@ type Theme = 'system' | 'dark' | 'light';
 export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; history?: ClipboardHistory } = {}) {
   const [status, setStatus] = useState<WindowStatus>({ topmost: true, glass: false, hotkeyUnavailable: false });
   const [settings, setSettings] = useState(false);
+  const [clearDialog, setClearDialog] = useState(false);
+  const [preservePins, setPreservePins] = useState(true);
+  const [hotkeyDraft, setHotkeyDraft] = useState('');
   const [error, setError] = useState('');
   const [theme, setTheme] = useState<Theme>('system');
   const [query, setQuery] = useState('');
@@ -43,6 +53,19 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
   const previewDetail = preview && (detail?.id === preview.id ? { ...preview, ...detail.data } : preview);
   const setNativeQuery = history?.setQuery;
   const loadDetail = history?.detail;
+  useEffect(() => {
+    if (status.theme) setTheme(status.theme);
+  }, [status.theme]);
+  useEffect(() => {
+    if (status.hotkey) setHotkeyDraft(status.hotkey);
+  }, [status.hotkey]);
+  useEffect(() => {
+    if (history?.state !== 'private') return;
+    setPreview(undefined);
+    setDetail(undefined);
+    setMenu(undefined);
+    setDeleteItem(undefined);
+  }, [history?.state]);
 
   useEffect(() => {
     if (!setNativeQuery) return;
@@ -74,7 +97,7 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
   }, [nativeWindow]);
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
   useLayoutEffect(() => {
-    if (settings || menu || deleteItem) return;
+    if (settings || menu || deleteItem || clearDialog) return;
     const focusSearch = (event: KeyboardEvent) => {
       if (!event.ctrlKey || event.key.toLowerCase() !== 'f') return;
       event.preventDefault();
@@ -83,12 +106,19 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
     };
     window.addEventListener('keydown', focusSearch);
     return () => window.removeEventListener('keydown', focusSearch);
-  }, [settings, menu, deleteItem]);
+  }, [settings, menu, deleteItem, clearDialog]);
 
   function act(action: WindowAction) {
     setError('');
     void nativeWindow?.action(action).catch((reason: unknown) => {
       setError(typeof reason === 'string' ? reason : 'The window action failed.');
+    });
+  }
+
+  function preference(key: Parameters<NativeWindow['preference']>[0], value: string) {
+    setError('');
+    void nativeWindow?.preference(key, value).catch((reason: unknown) => {
+      setError(typeof reason === 'string' ? reason : 'Could not change the window preference.');
     });
   }
 
@@ -144,7 +174,7 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
   }
 
   function keyboard(event: React.KeyboardEvent<HTMLElement>) {
-    if (menu || settings || deleteItem) return;
+    if (menu || settings || deleteItem || clearDialog) return;
     if (event.key === 'Escape') {
       if (preview) closePreview();
       else if (query) setQuery('');
@@ -174,7 +204,7 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
 
   const state = history?.state ?? 'ready';
   return (
-    <main className={`shell ${status.glass ? 'glass' : 'solid'}`} data-theme={theme} onKeyDown={keyboard}>
+    <main className={`shell ${status.glass ? 'glass' : 'solid'}`} data-theme={theme} data-tint={status.tint} onKeyDown={keyboard}>
       <header className="titlebar">
         <div className="brand" data-tauri-drag-region>
           <Clipboard size={17} aria-hidden data-tauri-drag-region />
@@ -202,7 +232,7 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
             onClick={() => chooseCategory(name)}>{name}</button>)}
         </nav>
       </div>
-      {status.hotkeyUnavailable && <p role="status" className="notice">Alt+V is unavailable. Open Liquid Clipboard from the system tray.</p>}
+      {status.hotkeyUnavailable && <p role="status" className="notice">{status.hotkey ?? 'Alt+V'} is unavailable. Open Liquid Clipboard from the system tray or change the shortcut in Settings.</p>}
       {error && <p role="alert" className="notice">{error}</p>}
       {history?.notice && <p role="status" className="notice">{history.notice}</p>}
       <div className={preview ? 'history with-preview' : 'history'}>
@@ -210,7 +240,7 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
           <section className="history-state consent" aria-labelledby="consent-title">
             <LockKeyhole size={23} aria-hidden />
             <strong id="consent-title">Enable clipboard history</strong>
-            <p>Clipboard items are encrypted on this PC. Capture skips marked items and detected secrets. Pause capture or use private mode at any time.</p>
+            <p>Clipboard history is encrypted on this PC. Capture skips marked items and detected secrets, but detection can miss sensitive content. Pause capture or use private mode at any time.</p>
             <button onClick={() => changePolicy('consent')}>Enable capture</button>
           </section>
         ) : state === 'loading' ? <HistoryState title="Loading history" description="Reading local clipboard items." />
@@ -236,7 +266,12 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
       </footer>
       <span className="sr-only" role="status">{copied ? 'Copied to clipboard' : ''}</span>
       {settings && <Overlay title="Settings" close={() => setSettings(false)}>
-        <label className="setting-row">Theme<select value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
+        {error && <p role="alert" className="notice">{error}</p>}
+        <label className="setting-row">Theme<select value={theme} onChange={(event) => {
+          const value = event.target.value as Theme;
+          if (nativeWindow) preference('theme', value);
+          else setTheme(value);
+        }}>
           <option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option>
         </select></label>
         <label className="setting-row">Show above other windows <input type="checkbox" checked={status.topmost}
@@ -245,6 +280,19 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
           {status.glass ? 'Use solid background' : 'Use glass background'}
         </button>
         <button className="setting-row" disabled={!nativeWindow} onClick={() => act('reset')}>Reset window position and size</button>
+        {nativeWindow && <>
+          <label className="setting-row">Glass tint<select value={status.tint ?? 'balanced'} onChange={(event) => preference('tint', event.target.value)}>
+            <option value="subtle">Subtle</option><option value="balanced">Balanced</option><option value="strong">Strong</option>
+          </select></label>
+          <form className="hotkey-setting" onSubmit={(event) => { event.preventDefault(); preference('hotkey', hotkeyDraft); }}>
+            <label className="setting-row">Global shortcut <input maxLength={64} value={hotkeyDraft} onChange={(event) => setHotkeyDraft(event.target.value)} /></label>
+            <div className="compact-actions"><button className="setting-row" type="submit">Save shortcut</button>
+              <button className="setting-row" type="button" onClick={() => { setHotkeyDraft('Alt+V'); preference('hotkey', 'Alt+V'); }}>Restore Alt+V</button>
+            </div>
+          </form>
+          <label className="setting-row">Start with Windows <input type="checkbox" checked={status.startup ?? false}
+            onChange={(event) => preference('startup', String(event.target.checked))} /></label>
+        </>}
         {history?.policy && history.consent && (
           <>
             <button className="setting-row" onClick={() => changePolicy(state === 'paused' ? 'resume' : 'pause')}>
@@ -255,6 +303,11 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
             </button>
           </>
         )}
+        {history?.preferences && <CaptureSettings history={history} onError={setError} onClear={() => {
+          setSettings(false);
+          setClearDialog(true);
+        }} />}
+        {status.version && <p className="about">Liquid Clipboard {status.version}<br />History stays on this Windows account.</p>}
       </Overlay>}
       {menu && <Overlay title="Item actions" close={() => setMenu(undefined)}>
         <button className="setting-row" disabled={history?.canCopy === false} onClick={() => { setMenu(undefined); void perform('copy', menu); }}>Copy</button>
@@ -275,6 +328,18 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
       {deleteItem && state !== 'private' && <Overlay title="Delete clipboard item?" close={() => setDeleteItem(undefined)}>
         <button className="setting-row" onClick={() => setDeleteItem(undefined)}>Cancel</button>
         <button className="setting-row danger" onClick={() => { void perform('remove', deleteItem); setDeleteItem(undefined); }}>Delete item</button>
+      </Overlay>}
+      {clearDialog && <Overlay title="Clear clipboard history?" close={() => setClearDialog(false)}>
+        <label className="setting-row">Keep pinned items <input type="checkbox" checked={preservePins} onChange={(event) => setPreservePins(event.target.checked)} /></label>
+        <p>Deleted items are removed from the app. Windows still manages its current clipboard separately.</p>
+        <button className="setting-row" onClick={() => setClearDialog(false)}>Cancel</button>
+        <button className="setting-row danger" onClick={() => {
+          setClearDialog(false);
+          closePreview();
+          void history?.clear?.(preservePins).catch((reason: unknown) => {
+            setError(typeof reason === 'string' ? reason : 'Could not clear clipboard history.');
+          });
+        }}>Clear history</button>
       </Overlay>}
     </main>
   );

@@ -6,6 +6,11 @@ import type { Category, ClipboardHistory } from './clipboard';
 type Page = Pick<ClipboardHistory, 'items' | 'state' | 'consent' | 'notice'> & { nextOffset: number | null };
 const initial: Page = { items: [], state: 'loading', nextOffset: null };
 const detail: NonNullable<ClipboardHistory['detail']> = (id) => invoke('clipboard_detail', { id });
+const preferences: NonNullable<ClipboardHistory['preferences']> = async () => {
+  const { excludedApps, retentionCount, retentionDays, retentionMb, notifications } =
+    await invoke<Awaited<ReturnType<NonNullable<ClipboardHistory['preferences']>>>>('clipboard_preferences');
+  return { excludedApps, retentionCount, retentionDays, retentionMb, notifications };
+};
 
 export function useNativeHistory(): ClipboardHistory {
   const [page, setPage] = useState<Page>(initial);
@@ -60,6 +65,9 @@ export function useNativeHistory(): ClipboardHistory {
     setQuery,
     loadMore: () => more.current?.(),
     detail,
+    preferences,
+    savePreferences: (update) => invoke('clipboard_save_preferences', { update }),
+    clear: (preservePins) => invoke('clipboard_clear', { preservePins }),
     copy: (id, plain = false) => invoke('clipboard_copy', { id, plain }),
     pin: (id) => invoke('clipboard_item_action', { id, action: 'pin' }),
     remove: (id) => invoke('clipboard_item_action', { id, action: 'delete' }),

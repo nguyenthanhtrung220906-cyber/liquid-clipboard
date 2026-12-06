@@ -238,6 +238,7 @@ fn test_capture(
             skip_sequence: windows::sequence(),
         }),
         notice: Mutex::new(None),
+        session: Arc::new(windows::Session::default()),
         policy_path: directory.path().join("policy.json"),
     };
     let mut processed = None;

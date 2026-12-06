@@ -8,6 +8,9 @@ pub struct Preferences {
     placement: Option<Placement>,
     pub topmost: bool,
     pub solid: bool,
+    pub theme: String,
+    pub tint: String,
+    pub hotkey: String,
 }
 
 impl Default for Preferences {
@@ -16,6 +19,9 @@ impl Default for Preferences {
             placement: None,
             topmost: true,
             solid: false,
+            theme: "system".into(),
+            tint: "balanced".into(),
+            hotkey: "Alt+V".into(),
         }
     }
 }

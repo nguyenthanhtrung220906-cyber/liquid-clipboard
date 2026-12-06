@@ -5,6 +5,7 @@ import type { NativeWindow, WindowStatus } from './App';
 const bridge: NativeWindow = {
   status: () => invoke<WindowStatus>('window_status'),
   action: (action) => invoke('window_action', { action }),
+  preference: (key, value) => invoke('window_preference', { key, value }),
   subscribe(onStatus, openSettings, onError) {
     const subscriptions = [
       listen<WindowStatus>('window-status', (event) => onStatus(event.payload)),

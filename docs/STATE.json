@@ -1,12 +1,12 @@
 ﻿{
-    "current_stage":  "04",
+    "current_stage":  "05",
     "stage_statuses":  {
                            "00":  "PASS",
                            "01":  "PASS",
                            "02":  "PASS",
                            "03":  "PASS",
                            "04":  "PASS",
-                           "05":  "NOT_STARTED",
+                           "05":  "PASS",
                            "06":  "NOT_STARTED",
                            "07":  "NOT_STARTED"
                        },
@@ -29,12 +29,13 @@
                             "Implemented clipboard listener and worker, Windows format parsing, consent/pause/private policy, DPAPI-protected SQLite and native history IPC",
                             "Passed six Rust tests, frontend lint/unit/build, 13 Edge regression tests and native consent smoke",
                             "Passed authorized synthetic Windows clipboard integration for Unicode, DIB, file drop, filtering, dedupe, contention and restart; fixture clipboard cleared under marker guard",
-                            "Connected paginated encrypted history query, full preview, original-format copy, category override, pin and delete to native IPC"
+                            "Connected paginated encrypted history query, full preview, original-format copy, category override, pin and delete to native IPC",
+                            "Implemented native settings, Startup shortcut, validated retention, lock/private mode, tray pause and clear history"
                         ],
     "pending_tasks":  [
-                          "Begin Stage 05 settings and security"
+                          "Begin Stage 06 performance and accessibility"
                       ],
-    "next_action":  "Begin Stage 05 per prompts/05-settings-security.md.",
+    "next_action":  "Begin Stage 06 per prompts/06-optimization.md.",
     "last_verified_commands":  [
                                    "npm.cmd install --no-audit --no-fund --fetch-retries=0",
                                    "npm.cmd ls --depth=0",
@@ -53,11 +54,12 @@
                                    "Stage 02 npm lint/test/build, Playwright 13 tests, locked Rust fmt/clippy/test/build, native Stage 02 WebView2 probe",
                                    "Stage 03 npm lint/test/build, Edge Playwright 13 tests, locked Rust clippy/test/build, native consent smoke",
                                    "Native marker-guarded Windows clipboard integration, exit 0",
-                                   "Stage 04 Windows two-app workflow; native 3-format roundtrip; frontend and Rust regressions"
+                                   "Stage 04 Windows two-app workflow; native 3-format roundtrip; frontend and Rust regressions",
+                                   "Stage 05 native settings/persistence/lock/tray; 13 Edge tests; 8 Rust unit tests; npm production audit"
                                ],
     "known_issues":  [
                          "Additional DPI and monitor combinations not run."
                      ],
-    "updated_at":  "2026-12-06T20:00:38.2722026+07:00",
-    "last_commit":  "c21b2a276473e58b5a2939d4973ddf4bc74a03cd"
+    "updated_at":  "2026-12-06T20:11:45.6607017+07:00",
+    "last_commit":  "877802fa35dacb30b3054ffb9ada031d55e88374"
 }

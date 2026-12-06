@@ -38,3 +38,5 @@
 | 2026-12-06 | 03 | Authorized Windows clipboard integration | PASS | Synthetic fixtures, temporary SQLite, marker-guarded reads and cleanup. artifacts/stage03-interactive-clipboard.log. |
 | 2026-12-06 | 04 | Native roundtrip and two-app workflow | PASS | Unicode/DIB/HDROP roundtrips, separate Windows Forms read of the full marked text, query/preview/category/pin/delete, no duplicate. artifacts/stage04-native-workflow.log. |
 | 2026-12-06 | 04 | Frontend and Rust regression | PASS | Lint, typecheck, unit, build, Edge 13, Rust Clippy/unit and encrypted pagination. |
+| 2026-12-06 | 05 | Native settings, lock notification, tray handler, startup | PASS | Windows debug synthetic profile; artifacts/stage05-native.log. Real Startup untouched; direct shell-overflow automation unavailable. |
+| 2026-12-06 | 05 | Frontend/Rust regression and npm production audit | PASS | 13 Edge and 8 Rust tests; npm production audit zero reported advisories; cargo-audit unavailable. |

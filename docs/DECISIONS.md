@@ -13,3 +13,6 @@
 - Capture copies supported formats while the clipboard is open on a worker. OS exclusion formats and excluded-source checks precede clipboard payload reads. Size and secret heuristics precede all persistent item writes. Unavailable or unknown source metadata does not disable the other checks.
 
 - Optional paste automation is deferred. The clipboard manager copies on an explicit action and does not send keystrokes to another app.
+
+- Start with Windows uses the supported Shell COM link in the current user Startup folder so the app does not edit the registry. Startup is opt-in, and launch uses --autostart. Tests use a temporary Startup folder.
+- Stage 05 security review: production IPC is limited to typed app commands and main-window events; CSP allows only packaged content, local IPC, and local image data URLs. Clipboard data stays local. No raw HTML rendering, external paste automation, plaintext history, remote preview, telemetry or cloud synchronization. Source can be unknown, secret detection is heuristic, Windows clipboard is OS-shared, and deletion is logical.

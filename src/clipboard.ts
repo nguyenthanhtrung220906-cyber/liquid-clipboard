@@ -28,6 +28,17 @@ export interface ClipboardHistory {
   hasMore?: boolean;
   detail?(id: string): Promise<Pick<ClipboardItem, 'content' | 'files' | 'imageUrl'>>;
   setKind?(id: string, kind: ClipboardKind | null): Promise<void>;
+  preferences?(): Promise<PrivacySettings>;
+  savePreferences?(update: PrivacySettings): Promise<void>;
+  clear?(preservePins: boolean): Promise<void>;
+}
+
+export interface PrivacySettings {
+  excludedApps: string[];
+  retentionCount: number;
+  retentionDays: number;
+  retentionMb: number;
+  notifications: boolean;
 }
 
 export function filterHistory(items: ClipboardItem[], category: Category, query: string) {

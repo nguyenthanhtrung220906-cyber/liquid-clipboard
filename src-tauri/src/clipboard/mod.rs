@@ -8,18 +8,24 @@ mod windows;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use model::{ItemSummary, Kind, StoredItem};
-use privacy::{contains_secret, Privacy};
+use privacy::{contains_secret, Privacy, PrivacyUpdate};
 use serde::Serialize;
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    sync::atomic::Ordering,
     sync::{Arc, Mutex},
     thread,
     time::Duration,
 };
-use store::{CaptureResult, Limits, Store};
+use store::{CaptureResult, Store};
 use tauri::{AppHandle, Emitter, State};
 use windows::{Listener, ReadError};
+
+#[cfg(debug_assertions)]
+pub fn has_synthetic_gate() -> bool {
+    windows::synthetic_gate().is_some()
+}
 
 struct PolicyState {
     privacy: Privacy,
@@ -32,6 +38,7 @@ struct Core {
     policy: Mutex<PolicyState>,
     notice: Mutex<Option<&'static str>>,
     policy_path: PathBuf,
+    session: Arc<windows::Session>,
 }
 
 pub struct ClipboardService {
@@ -58,6 +65,29 @@ pub struct Detail {
 }
 
 impl ClipboardService {
+    pub fn pause_status(&self) -> Option<bool> {
+        let policy = self.core.policy.lock().expect("capture policy");
+        policy.privacy.consent.then_some(policy.privacy.paused)
+    }
+
+    pub fn toggle_pause_from_tray(&self, app: &AppHandle) -> Result<(), &'static str> {
+        let mut policy = self.core.policy.lock().expect("capture policy");
+        if !policy.privacy.consent {
+            return Err("Clipboard capture requires consent.");
+        }
+        let mut next = policy.privacy.clone();
+        next.paused = !next.paused;
+        next.save(&self.core.policy_path)
+            .map_err(|_| "Could not save capture preferences.")?;
+        policy.privacy = next;
+        policy.generation = policy.generation.wrapping_add(1);
+        policy.skip_sequence = windows::sequence();
+        drop(policy);
+        crate::update_capture_tray(app);
+        let _ = app.emit("clipboard-updated", ());
+        Ok(())
+    }
+
     pub fn data_directory(directory: PathBuf) -> PathBuf {
         if let Some(gate) = windows::synthetic_gate() {
             directory.join(format!("workflow-test-{gate}"))
@@ -81,8 +111,9 @@ impl ClipboardService {
             }),
             notice: Mutex::new(None),
             policy_path,
+            session: Arc::new(windows::Session::default()),
         });
-        let listener = match Listener::start() {
+        let listener = match Listener::start_with_session(core.session.clone()) {
             Ok((listener, updates)) => {
                 let owner = Arc::downgrade(&core);
                 let app = app.clone();
@@ -90,11 +121,15 @@ impl ClipboardService {
                     .name("clipboard-capture".into())
                     .spawn(move || {
                         let mut processed = None;
+                        let mut session_generation = 0;
                         while updates.recv().is_ok() {
                             let Some(core) = owner.upgrade() else {
                                 break;
                             };
-                            if core.capture_latest(&mut processed) {
+                            let current_session = core.session.generation.load(Ordering::Acquire);
+                            let session_changed = current_session != session_generation;
+                            session_generation = current_session;
+                            if session_changed || core.capture_latest(&mut processed) {
                                 let _ = app.emit("clipboard-updated", ());
                             }
                         }
@@ -114,6 +149,47 @@ impl ClipboardService {
     }
 }
 
+#[tauri::command]
+pub fn clipboard_preferences(state: State<'_, ClipboardService>) -> Privacy {
+    state
+        .core
+        .policy
+        .lock()
+        .expect("capture policy")
+        .privacy
+        .clone()
+}
+
+#[tauri::command]
+pub async fn clipboard_save_preferences(
+    app: AppHandle,
+    state: State<'_, ClipboardService>,
+    update: PrivacyUpdate,
+) -> Result<(), String> {
+    let core = state.core.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut policy = core.policy.lock().expect("capture policy");
+        let mut next = policy.privacy.clone();
+        next.update(update)?;
+        next.save(&core.policy_path)
+            .map_err(|_| "Could not save capture preferences.")?;
+        let limits = next.limits();
+        policy.privacy = next;
+        policy.generation = policy.generation.wrapping_add(1);
+        policy.skip_sequence = windows::sequence();
+        if let Some(store) = core.store.lock().expect("history store").as_mut() {
+            store
+                .prune(limits, store::now())
+                .map_err(|_| "Preferences were saved but history could not be pruned.")?;
+        }
+        Ok::<(), &'static str>(())
+    })
+    .await
+    .map_err(|_| "Could not save capture preferences.")??;
+    let _ = app.emit("clipboard-updated", ());
+    Ok(())
+}
+
 impl Core {
     fn capture_latest(&self, processed: &mut Option<u32>) -> bool {
         let (generation, skip, privacy) = {
@@ -124,14 +200,20 @@ impl Core {
                 policy.privacy.clone(),
             )
         };
-        if !privacy.active() {
+        if !privacy.active() || self.session.locked.load(Ordering::Acquire) {
             return false;
         }
         if self.store.lock().expect("history store").is_none() {
             return false;
         }
         let mut sequence = windows::sequence();
-        if sequence == 0 || sequence == skip || Some(sequence) == *processed {
+        let session_generation = self.session.generation.load(Ordering::Acquire);
+        let session_skip = self.session.sequence.load(Ordering::Relaxed);
+        if sequence == 0
+            || sequence == skip
+            || sequence == session_skip
+            || Some(sequence) == *processed
+        {
             return false;
         }
         let mut outcome = windows::read(|source| privacy.excludes_source(source));
@@ -141,18 +223,25 @@ impl Core {
             }
             thread::sleep(Duration::from_millis(delay));
             sequence = windows::sequence();
-            if sequence == skip || Some(sequence) == *processed {
+            if sequence == skip || sequence == session_skip || Some(sequence) == *processed {
                 return false;
             }
             outcome = windows::read(|source| privacy.excludes_source(source));
         }
         let policy = self.policy.lock().expect("capture policy");
-        if policy.generation != generation || !policy.privacy.active() {
+        if policy.generation != generation
+            || !policy.privacy.active()
+            || self.session.locked.load(Ordering::Acquire)
+            || self.session.generation.load(Ordering::Acquire) != session_generation
+        {
             return false;
         }
         match outcome {
             Ok(snapshot) => {
-                if snapshot.sequence == skip || Some(snapshot.sequence) == *processed {
+                if snapshot.sequence == skip
+                    || snapshot.sequence == session_skip
+                    || Some(snapshot.sequence) == *processed
+                {
                     return false;
                 }
                 *processed = Some(snapshot.sequence);
@@ -173,7 +262,7 @@ impl Core {
                     source: snapshot.source,
                     override_kind: None,
                 };
-                match store.record(item, Limits::default(), store::now()) {
+                match store.record(item, policy.privacy.limits(), store::now()) {
                     Ok(CaptureResult::Stored | CaptureResult::Duplicate) => {
                         self.update_notice(None);
                         true
@@ -214,11 +303,21 @@ impl Core {
 
     fn query(&self, offset: u32, category: &str, term: &str) -> HistoryPage {
         let privacy = self.policy.lock().expect("capture policy").privacy.clone();
-        let notice = *self.notice.lock().expect("clipboard notice");
-        if privacy.private || !privacy.consent {
+        let notice = self
+            .notice
+            .lock()
+            .expect("clipboard notice")
+            .filter(|message| {
+                privacy.notifications
+                    || message.starts_with("History storage")
+                    || message.starts_with("Could not")
+                    || message.starts_with("Windows")
+            });
+        let locked = self.session.locked.load(Ordering::Acquire);
+        if privacy.private || locked || !privacy.consent {
             return HistoryPage {
                 items: Vec::new(),
-                state: if privacy.private {
+                state: if privacy.private || locked {
                     "private"
                 } else if self.store.lock().expect("history store").is_none() {
                     "error"
@@ -237,7 +336,7 @@ impl Core {
             .as_ref()
             .and_then(|store| store.search(offset, category, term).ok());
         let privacy = &self.policy.lock().expect("capture policy").privacy;
-        if privacy.private {
+        if privacy.private || self.session.locked.load(Ordering::Acquire) {
             return HistoryPage {
                 items: Vec::new(),
                 state: "private",
@@ -288,7 +387,10 @@ pub async fn clipboard_page(
 
 fn item_for_action(core: &Core, id: i64) -> Result<StoredItem, &'static str> {
     let policy = core.policy.lock().expect("capture policy");
-    if policy.privacy.private || !policy.privacy.consent {
+    if policy.privacy.private
+        || !policy.privacy.consent
+        || core.session.locked.load(Ordering::Acquire)
+    {
         return Err("History is unavailable in this capture mode.");
     }
     core.store
@@ -411,6 +513,7 @@ pub async fn clipboard_policy(
     })
     .await
     .map_err(|_| "Could not change capture preferences.")??;
+    crate::update_capture_tray(&app);
     let _ = app.emit("clipboard-updated", ());
     Ok(())
 }
