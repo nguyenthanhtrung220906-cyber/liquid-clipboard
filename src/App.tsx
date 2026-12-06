@@ -36,8 +36,8 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
   const list = useRef<HTMLUListElement>(null);
   const copyTimer = useRef<number>(undefined);
   const items = filterHistory(history?.items ?? [], category, term);
-  const preview = history?.items.find((item) => item.id === previewId);
-  const menu = history?.items.find((item) => item.id === menuId);
+  const preview = history?.state !== 'private' && history?.items.find((item) => item.id === previewId);
+  const menu = history?.state !== 'private' && history?.items.find((item) => item.id === menuId);
 
   useEffect(() => {
     if (!nativeWindow) return;
@@ -73,7 +73,7 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
   }
 
   async function perform(action: 'copy' | 'pin' | 'remove', item: ClipboardItem, plain = false) {
-    if (!history) return;
+    if (!history || (action === 'copy' && history.canCopy === false)) return;
     setError('');
     try {
       if (action === 'copy') {
@@ -88,6 +88,19 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'The clipboard action failed.');
     }
+  }
+
+  function changePolicy(action: Parameters<NonNullable<ClipboardHistory['policy']>>[0]) {
+    setError('');
+    if (action === 'private') {
+      setPreview(undefined);
+      setMenu(undefined);
+      setSelected(undefined);
+      setQuery('');
+    }
+    void history?.policy?.(action).catch((reason: unknown) => {
+      setError(typeof reason === 'string' ? reason : 'Could not change capture preferences.');
+    });
   }
 
   function chooseCategory(value: Category) {
@@ -168,15 +181,23 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
       </div>
       {status.hotkeyUnavailable && <p role="status" className="notice">Alt+V is unavailable. Open Liquid Clipboard from the system tray.</p>}
       {error && <p role="alert" className="notice">{error}</p>}
+      {history?.notice && <p role="status" className="notice">{history.notice}</p>}
       <div className={preview ? 'history with-preview' : 'history'}>
-        {state === 'loading' ? <HistoryState title="Loading history" description="Reading local clipboard items." />
+        {history?.consent === false && state === 'ready' ? (
+          <section className="history-state consent" aria-labelledby="consent-title">
+            <LockKeyhole size={23} aria-hidden />
+            <strong id="consent-title">Enable clipboard history</strong>
+            <p>Clipboard items are encrypted on this PC. Capture skips marked items and detected secrets. Pause capture or use private mode at any time.</p>
+            <button onClick={() => changePolicy('consent')}>Enable capture</button>
+          </section>
+        ) : state === 'loading' ? <HistoryState title="Loading history" description="Reading local clipboard items." />
           : state === 'error' ? <HistoryState title="History unavailable" description="Local clipboard history could not be read." />
           : state === 'private' ? <HistoryState title="Private mode" description="Clipboard capture is off and history is hidden." />
           : <>
             {state === 'paused' && <p className="notice" role="status">Clipboard capture is paused.</p>}
             {items.length ? <ul ref={list} className="history-list" aria-label="Clipboard history">
               {items.map((item) => <ClipboardCard key={item.id} item={item} active={selected === item.id}
-                copied={copied === item.id} select={() => setSelected(item.id)}
+                copied={copied === item.id} canCopy={history?.canCopy !== false} select={() => setSelected(item.id)}
                 preview={() => { setSelected(item.id); setPreview(item.id); }} copy={() => void perform('copy', item)}
                 pin={() => void perform('pin', item)} menu={() => setMenu(item.id)} />)}
             </ul> : <HistoryState title={query || category !== 'All' ? 'No matching items' : 'Your history is empty'}
@@ -200,12 +221,22 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
           {status.glass ? 'Use solid background' : 'Use glass background'}
         </button>
         <button className="setting-row" disabled={!nativeWindow} onClick={() => act('reset')}>Reset window position and size</button>
+        {history?.policy && history.consent && (
+          <>
+            <button className="setting-row" onClick={() => changePolicy(state === 'paused' ? 'resume' : 'pause')}>
+              {state === 'paused' ? 'Resume capture' : 'Pause capture'}
+            </button>
+            <button className="setting-row" onClick={() => changePolicy(state === 'private' ? 'leave-private' : 'private')}>
+              {state === 'private' ? 'Leave private mode' : 'Enter private mode'}
+            </button>
+          </>
+        )}
       </Overlay>}
       {menu && <Overlay title="Item actions" close={() => setMenu(undefined)}>
-        <button className="setting-row" onClick={() => { setMenu(undefined); void perform('copy', menu); }}>Copy</button>
+        <button className="setting-row" disabled={history?.canCopy === false} onClick={() => { setMenu(undefined); void perform('copy', menu); }}>Copy</button>
         <button className="setting-row" onClick={() => { setMenu(undefined); setPreview(menu.id); }}>Preview</button>
         <button className="setting-row" onClick={() => { setMenu(undefined); void perform('pin', menu); }}>{menu.pinned ? 'Unpin' : 'Pin'}</button>
-        <button className="setting-row" disabled={menu.kind === 'Images'} onClick={() => { setMenu(undefined); void perform('copy', menu, true); }}>Copy plain text</button>
+        <button className="setting-row" disabled={menu.kind === 'Images' || history?.canCopy === false} onClick={() => { setMenu(undefined); void perform('copy', menu, true); }}>Copy plain text</button>
         <button className="setting-row danger" onClick={() => { setMenu(undefined); void perform('remove', menu); }}>Delete</button>
       </Overlay>}
     </main>

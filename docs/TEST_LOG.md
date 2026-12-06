@@ -31,3 +31,8 @@
 | 2026-12-06 | 01 | Manual Windows UAT: glass, resize and tray | PASS | User directly confirmed all three passed with no additional notes. |
 | 2026-12-06 | 02 | Frontend lint, unit, typecheck/build, Edge Playwright 13 tests | PASS | Windows; artifacts/stage02-frontend.log, stage02-playwright.log and screenshot grid. |
 | 2026-12-06 | 02 | Locked Rust fmt/clippy/test/build and native WebView2 responsive checks | PASS | Windows build 26100; artifacts/stage02-native.log and stage02-native-*.png; distinct synthetic light/dark pixel samples, no desktop screenshots. |
+| 2026-12-06 | 03 | Frontend and Rust regression | PASS | npm lint/unit/build; 13 Edge tests; locked Rust clippy/test/build; six Rust unit tests. artifacts/stage03-rust-test.log and stage03-playwright.log. |
+| 2026-12-06 | 03 | Native initial consent | PASS | Windows UI Automation and isolated profile; capture never enabled. artifacts/stage03-consent-smoke.log. |
+| 2026-12-06 | 03 | Native clipboard integration on isolated station | FAIL | Win32 station creation rejected with 183 then 5; clipboard untouched. artifacts/stage03-station-name-conflict.log and stage03-isolated-clipboard.log. |
+| 2026-12-06 | 03 | Marker-guarded interactive clipboard integration | NOT_RUN | Explicit user authorization pending because current clipboard contents would be replaced. |
+| 2026-12-06 | 03 | Authorized Windows clipboard integration | PASS | Synthetic fixtures, temporary SQLite, marker-guarded reads and cleanup. artifacts/stage03-interactive-clipboard.log. |

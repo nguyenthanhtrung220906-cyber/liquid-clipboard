@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod clipboard;
 mod window_state;
 
 use serde::Serialize;
@@ -224,7 +225,14 @@ fn main() -> tauri::Result<()> {
                 .build(),
         )
         .manage(NativeState::default())
-        .invoke_handler(tauri::generate_handler![window_status, window_action])
+        .invoke_handler(tauri::generate_handler![
+            window_status,
+            window_action,
+            clipboard::clipboard_page,
+            clipboard::clipboard_policy,
+            clipboard::clipboard_item_action,
+            clipboard::clipboard_clear
+        ])
         .setup(|app| {
             let window = app
                 .get_webview_window("main")
@@ -237,6 +245,18 @@ fn main() -> tauri::Result<()> {
                 .expect("window preferences")
                 .clone();
             app.manage(state);
+            let data_directory = app.path().app_local_data_dir()?;
+            let data_directory = if cfg!(debug_assertions)
+                && std::env::var_os("LIQUID_CLIPBOARD_WINDOW_TEST").as_deref() == Some("1".as_ref())
+            {
+                data_directory.join("test-profile")
+            } else {
+                data_directory
+            };
+            app.manage(clipboard::ClipboardService::start(
+                app.handle(),
+                &data_directory,
+            )?);
             window.set_always_on_top(preferences.topmost)?;
             setup_tray(app.handle(), preferences.topmost)?;
             set_material(&window, preferences.solid);

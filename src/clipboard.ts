@@ -19,6 +19,10 @@ export interface ClipboardHistory {
   copy(id: string, plain?: boolean): void | Promise<void>;
   pin(id: string): void | Promise<void>;
   remove(id: string): void | Promise<void>;
+  consent?: boolean;
+  notice?: string | null;
+  canCopy?: boolean;
+  policy?(action: 'consent' | 'pause' | 'resume' | 'private' | 'leave-private'): Promise<void>;
 }
 
 export function filterHistory(items: ClipboardItem[], category: Category, query: string) {

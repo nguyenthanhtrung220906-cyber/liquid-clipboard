@@ -209,6 +209,8 @@ kbd {
   color: var(--muted);
 }
 .history-state strong { color: var(--fg); }
+.consent { max-width: 410px; margin-inline: auto; align-content: start; padding-block: 12px; }
+.consent button { margin-top: 5px; padding: 5px 10px; border-radius: 6px; border-color: var(--line); background: var(--active); }
 
 .preview {
   position: absolute;

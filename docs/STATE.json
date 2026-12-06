@@ -1,10 +1,10 @@
 ﻿{
-    "current_stage":  "02",
+    "current_stage":  "03",
     "stage_statuses":  {
                            "00":  "PASS",
                            "01":  "PASS",
                            "02":  "PASS",
-                           "03":  "NOT_STARTED",
+                           "03":  "PASS",
                            "04":  "NOT_STARTED",
                            "05":  "NOT_STARTED",
                            "06":  "NOT_STARTED",
@@ -25,12 +25,15 @@
                             "Implemented Stage 01 native window, tray, single instance, topmost, work-area-aware bounds, Alt+V and native material/fallback controls",
                             "Verified Windows native lifecycle, 20 Alt+V cycles, hold including repeat, conflict notice, drag, eight resize points, placement persistence and reset",
                             "User passed desktop glass, resize and tray UAT without issues",
-                            "Implemented responsive Liquid Glass UI with separate synthetic fixture and passed Edge/WebView2 Stage 02 gate"
+                            "Implemented responsive Liquid Glass UI with separate synthetic fixture and passed Edge/WebView2 Stage 02 gate",
+                            "Implemented clipboard listener and worker, Windows format parsing, consent/pause/private policy, DPAPI-protected SQLite and native history IPC",
+                            "Passed six Rust tests, frontend lint/unit/build, 13 Edge regression tests and native consent smoke",
+                            "Passed authorized synthetic Windows clipboard integration for Unicode, DIB, file drop, filtering, dedupe, contention and restart; fixture clipboard cleared under marker guard"
                         ],
     "pending_tasks":  [
-                          "Start Stage 03 clipboard capture and encrypted storage"
+                          "Begin Stage 04 workflow implementation"
                       ],
-    "next_action":  "Begin Stage 03 per prompts/03-capture-storage.md.",
+    "next_action":  "Start Stage 04 per prompts/04-workflow.md.",
     "last_verified_commands":  [
                                    "npm.cmd install --no-audit --no-fund --fetch-retries=0",
                                    "npm.cmd ls --depth=0",
@@ -46,11 +49,13 @@
                                    "npm.cmd run tauri -- dev (native UI Automation smoke)",
                                    "Stage 01 npm lint/test/build; locked Cargo fmt/clippy/test/build",
                                    "artifacts/stage01-native-probe.ps1 (Windows UIA and HWND checks)",
-                                   "Stage 02 npm lint/test/build, Playwright 13 tests, locked Rust fmt/clippy/test/build, native Stage 02 WebView2 probe"
+                                   "Stage 02 npm lint/test/build, Playwright 13 tests, locked Rust fmt/clippy/test/build, native Stage 02 WebView2 probe",
+                                   "Stage 03 npm lint/test/build, Edge Playwright 13 tests, locked Rust clippy/test/build, native consent smoke",
+                                   "Native marker-guarded Windows clipboard integration, exit 0"
                                ],
     "known_issues":  [
                          "Additional DPI and monitor combinations not run."
                      ],
-    "updated_at":  "2026-12-06T19:37:01.1768094+07:00",
-    "last_commit":  "28edaa75bd3a692e693bb9e5bfd1fe2f315c8a87"
+    "updated_at":  "2026-12-06T19:53:52.6998865+07:00",
+    "last_commit":  "a1aa74b3fce3ec8ba5232e25bf8a8fb0f12a7416"
 }

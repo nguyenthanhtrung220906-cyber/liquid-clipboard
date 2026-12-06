@@ -21,10 +21,11 @@ function timestamp(time: number) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(time);
 }
 
-export function ClipboardCard({ item, active, copied, select, preview, copy, pin, menu }: {
+export function ClipboardCard({ item, active, copied, canCopy, select, preview, copy, pin, menu }: {
   item: ClipboardItem;
   active: boolean;
   copied: boolean;
+  canCopy: boolean;
   select(): void;
   preview(): void;
   copy(): void;
@@ -49,7 +50,7 @@ export function ClipboardCard({ item, active, copied, select, preview, copy, pin
         </button>
         <div className="row-actions">
           <span className="source" title={item.source}>{item.source}</span>
-          <button className="copy-button" onClick={copy}>{copied ? <Check size={14} aria-hidden /> : <Clipboard size={14} aria-hidden />}{copied ? 'Copied' : 'Copy'}</button>
+          <button className="copy-button" disabled={!canCopy} onClick={copy}>{copied ? <Check size={14} aria-hidden /> : <Clipboard size={14} aria-hidden />}{copied ? 'Copied' : 'Copy'}</button>
           <button className="icon-button" aria-label="Item actions" onClick={menu}><MoreHorizontal size={17} aria-hidden /></button>
         </div>
       </article>

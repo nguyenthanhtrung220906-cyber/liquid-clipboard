@@ -36,3 +36,9 @@ Stage 01 completed. The user directly confirmed glass, resize smoothness and sys
 ## Stage 02 — PASS
 
 Browser and native fixture checks completed. The normal application starts with empty history. No user action is pending.
+
+## Stage 03 — PASS (completed checklist)
+
+The isolated Windows clipboard test stopped before clipboard access due to window-station permission. No user terminal commands are required. Only after the user explicitly approves replacing current clipboard contents, the agent can run the marker-guarded synthetic test. Existing clipboard contents will not be read or restored. The test leaves synthetic text in the clipboard, uses a temporary SQLite database, and exercises Unicode, image and file drop, exclusion markers, secrets, pause, restart, contention and rapid clipboard changes.
+
+The user authorized synthetic clipboard replacement for stages 03–07. Stage 03 passed. The fixture now clears its own clipboard payload only while its marker remains present.
