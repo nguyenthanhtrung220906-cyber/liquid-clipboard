@@ -83,6 +83,7 @@ impl ClipboardService {
         policy.generation = policy.generation.wrapping_add(1);
         policy.skip_sequence = windows::sequence();
         drop(policy);
+        self.core.clear_search_cache();
         crate::update_capture_tray(app);
         let _ = app.emit("clipboard-updated", ());
         Ok(())
@@ -129,6 +130,9 @@ impl ClipboardService {
                             let current_session = core.session.generation.load(Ordering::Acquire);
                             let session_changed = current_session != session_generation;
                             session_generation = current_session;
+                            if session_changed {
+                                core.clear_search_cache();
+                            }
                             if session_changed || core.capture_latest(&mut processed) {
                                 let _ = app.emit("clipboard-updated", ());
                             }
@@ -191,6 +195,12 @@ pub async fn clipboard_save_preferences(
 }
 
 impl Core {
+    fn clear_search_cache(&self) {
+        if let Some(store) = self.store.lock().expect("history store").as_ref() {
+            store.clear_cache();
+        }
+    }
+
     fn capture_latest(&self, processed: &mut Option<u32>) -> bool {
         let (generation, skip, privacy) = {
             let policy = self.policy.lock().expect("capture policy");
@@ -509,6 +519,8 @@ pub async fn clipboard_policy(
         policy.privacy = next;
         policy.generation = policy.generation.wrapping_add(1);
         policy.skip_sequence = windows::sequence();
+        drop(policy);
+        core.clear_search_cache();
         Ok(())
     })
     .await

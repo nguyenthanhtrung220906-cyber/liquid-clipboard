@@ -72,3 +72,20 @@ test('the normal entry point starts empty', async ({ page }) => {
   await expect(page.getByText('Your history is empty')).toBeVisible();
   await expect(page.getByRole('article')).toHaveCount(0);
 });
+
+test('high contrast, reduced motion and narrow preview focus', async ({ page }) => {
+  await page.setViewportSize({ width: 280, height: 300 });
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+  await page.goto('/tests/fixture/');
+  const item = page.getByRole('button', { name: /Review the layout/ }).first();
+  await item.click();
+  await expect(page.getByRole('button', { name: 'Close preview' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(item).toBeFocused();
+  const contrast = await page.evaluate(() => ({
+    forced: matchMedia('(forced-colors: active)').matches,
+    reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    focus: getComputedStyle(document.activeElement!).outlineStyle,
+  }));
+  expect(contrast).toEqual({ forced: true, reduced: true, focus: 'solid' });
+});

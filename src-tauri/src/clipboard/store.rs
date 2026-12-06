@@ -5,12 +5,14 @@ use super::{
 use bincode::Options;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::{
+    cell::RefCell,
+    collections::HashMap,
     error::Error,
     io,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 pub type StoreResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -53,6 +55,89 @@ pub enum CaptureResult {
 pub struct Store {
     connection: Connection,
     key: Zeroizing<[u8; 32]>,
+    search_cache: RefCell<SearchCache>,
+}
+
+const CACHE_LIMIT: usize = 8 * 1024 * 1024;
+const FIELD_LIMIT: usize = 64 * 1024;
+
+#[derive(Default)]
+struct SearchCache {
+    entries: HashMap<i64, IndexedRow>,
+    bytes: usize,
+}
+
+struct IndexedRow {
+    summary: ItemSummary,
+    searchable: Zeroizing<String>,
+    complete: bool,
+}
+
+impl SearchCache {
+    fn insert(&mut self, id: i64, entry: IndexedRow) {
+        self.remove(id);
+        let bytes = entry.bytes();
+        if self.entries.len() >= 4096 || self.bytes.saturating_add(bytes) > CACHE_LIMIT {
+            *self = Self::default();
+        }
+        self.bytes += bytes;
+        self.entries.insert(id, entry);
+    }
+
+    fn remove(&mut self, id: i64) {
+        if let Some(previous) = self.entries.remove(&id) {
+            self.bytes -= previous.bytes();
+        }
+    }
+}
+
+impl IndexedRow {
+    fn new(item: StoredItem, id: i64, updated: i64, pinned: bool) -> Self {
+        let mut searchable = Zeroizing::new(String::new());
+        let mut complete = true;
+        let kind = format!("{:?}", item.kind()).to_lowercase();
+        let fields = [
+            Some(kind.as_str()),
+            Some(item.source.as_deref().unwrap_or("Unknown")),
+            item.formats.text.as_deref(),
+        ];
+        for field in fields
+            .into_iter()
+            .flatten()
+            .chain(item.formats.files.iter().map(String::as_str))
+        {
+            if searchable.len().saturating_add(field.len()) > FIELD_LIMIT {
+                complete = false;
+                continue;
+            }
+            searchable.push_str(&field.to_lowercase());
+            searchable.push('\0');
+        }
+        let mut summary = item.summary(id, updated, pinned);
+        if summary.content.len() > 1024 {
+            summary.content = summary.content.chars().take(512).collect();
+        }
+        summary.files = None;
+        Self {
+            summary,
+            searchable,
+            complete,
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        self.searchable.capacity()
+            + self.summary.content.capacity()
+            + self.summary.source.capacity()
+            + 256
+    }
+}
+
+impl Drop for IndexedRow {
+    fn drop(&mut self) {
+        self.summary.content.zeroize();
+        self.summary.source.zeroize();
+    }
 }
 
 impl Store {
@@ -98,7 +183,11 @@ impl Store {
             )?;
         }
         transaction.commit()?;
-        Ok(Self { connection, key })
+        Ok(Self {
+            connection,
+            key,
+            search_cache: RefCell::default(),
+        })
     }
 
     pub fn record(
@@ -129,7 +218,9 @@ impl Store {
             "INSERT INTO history (updated, fingerprint, ciphertext) VALUES (?, ?, ?)",
             params![time, fingerprint.as_bytes().as_slice(), ciphertext],
         )?;
+        let id = tx.last_insert_rowid();
         tx.commit()?;
+        self.search_cache.get_mut().remove(id);
         Ok(CaptureResult::Stored)
     }
 
@@ -172,47 +263,61 @@ impl Store {
         term: &str,
     ) -> StoreResult<(Vec<ItemSummary>, Option<u32>)> {
         let mut statement = self.connection.prepare(
-            "SELECT id, updated, pinned, ciphertext FROM history ORDER BY updated DESC, id DESC LIMIT 128 OFFSET ?"
+            "SELECT id, updated, pinned, ciphertext FROM history ORDER BY updated DESC, id DESC LIMIT 256 OFFSET ?"
         )?;
         let mut rows = statement.query([offset])?;
         let query = term.trim().to_lowercase();
+        let mut cache = self.search_cache.borrow_mut();
         let mut scanned = 0;
         let mut items = Vec::new();
         while let Some(row) = rows.next()? {
             scanned += 1;
+            let id: i64 = row.get(0)?;
+            let updated: i64 = row.get(1)?;
             let pinned: bool = row.get(2)?;
             if category == "Pinned" && !pinned {
                 continue;
             }
-            let ciphertext: Vec<u8> = row.get(3)?;
-            let item = decode(&ciphertext)?;
-            let kind = format!("{:?}", item.kind());
-            if category != "All" && category != "Pinned" && category != kind {
-                continue;
+            if !cache.entries.contains_key(&id) {
+                let ciphertext: Vec<u8> = row.get(3)?;
+                cache.insert(
+                    id,
+                    IndexedRow::new(decode(&ciphertext)?, id, updated, pinned),
+                );
             }
-            if !query.is_empty()
-                && !kind.to_lowercase().contains(&query)
-                && !text_matches(item.source.as_deref(), &query)
-                && !text_matches(item.formats.text.as_deref(), &query)
-                && !item
-                    .formats
-                    .files
-                    .iter()
-                    .any(|file| text_matches(Some(file), &query))
+            let entry = &cache.entries[&id];
+            if category != "All"
+                && category != "Pinned"
+                && category != format!("{:?}", entry.summary.kind)
             {
                 continue;
             }
-            let mut summary = item.summary(row.get(0)?, row.get(1)?, pinned);
-            if summary.content.len() > 1024 {
-                summary.content = summary.content.chars().take(512).collect();
+            if !query.is_empty() && !entry.searchable.contains(&query) {
+                if entry.complete {
+                    continue;
+                }
+                let ciphertext: Vec<u8> = row.get(3)?;
+                let item = decode(&ciphertext)?;
+                if !text_matches(item.source.as_deref(), &query)
+                    && !text_matches(item.formats.text.as_deref(), &query)
+                    && !item
+                        .formats
+                        .files
+                        .iter()
+                        .any(|file| text_matches(Some(file), &query))
+                {
+                    continue;
+                }
             }
-            summary.files = None;
+            let mut summary = entry.summary.clone();
+            summary.pinned = pinned;
+            summary.created_at = updated;
             items.push(summary);
             if items.len() == 40 {
                 break;
             }
         }
-        let next = (scanned == 128 || items.len() == 40).then_some(offset.saturating_add(scanned));
+        let next = (scanned == 256 || items.len() == 40).then_some(offset.saturating_add(scanned));
         Ok((items, next))
     }
 
@@ -227,6 +332,7 @@ impl Store {
             "UPDATE history SET ciphertext = ? WHERE id = ?",
             params![ciphertext, id],
         )?;
+        self.search_cache.get_mut().remove(id);
         Ok(())
     }
 
@@ -239,6 +345,7 @@ impl Store {
     pub fn remove(&mut self, id: i64) -> StoreResult<()> {
         self.connection
             .execute("DELETE FROM history WHERE id = ?", [id])?;
+        self.search_cache.get_mut().remove(id);
         Ok(())
     }
 
@@ -249,6 +356,7 @@ impl Store {
         )?;
         self.connection
             .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        self.clear_cache();
         Ok(())
     }
 
@@ -264,7 +372,12 @@ impl Store {
         )?;
         let _ = reserve_budget(&tx, limits.bytes, 0)?;
         tx.commit()?;
+        self.clear_cache();
         Ok(())
+    }
+
+    pub fn clear_cache(&self) {
+        *self.search_cache.borrow_mut() = SearchCache::default();
     }
 }
 
@@ -382,7 +495,7 @@ mod tests {
         let limits = Limits::default();
         let start = now();
         store.record(item("oldest test match"), limits, start)?;
-        for index in 1..=129 {
+        for index in 1..=257 {
             store.record(
                 item(&format!("synthetic row {index}")),
                 limits,

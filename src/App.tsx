@@ -47,6 +47,7 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const copyTimer = useRef<number>(undefined);
+  const restorePreviewFocus = useRef<string>(undefined);
   const items = history?.setQuery ? history.items : filterHistory(history?.items ?? [], category, term);
   const preview = history?.state !== 'private' && history?.items.find((item) => item.id === previewId);
   const menu = history?.state !== 'private' && history?.items.find((item) => item.id === menuId);
@@ -69,7 +70,7 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
 
   useEffect(() => {
     if (!setNativeQuery) return;
-    const timer = window.setTimeout(() => setNativeQuery(category, query), 120);
+    const timer = window.setTimeout(() => setNativeQuery(category, query), 35);
     return () => window.clearTimeout(timer);
   }, [category, query, setNativeQuery]);
 
@@ -168,10 +169,16 @@ export function App({ nativeWindow, history }: { nativeWindow?: NativeWindow; hi
   }
 
   function closePreview() {
+    restorePreviewFocus.current = previewId;
     setPreview(undefined);
     setDetail(undefined);
-    if (previewId) focusItem(previewId);
   }
+
+  useLayoutEffect(() => {
+    if (previewId || !restorePreviewFocus.current) return;
+    focusItem(restorePreviewFocus.current);
+    restorePreviewFocus.current = undefined;
+  }, [previewId]);
 
   function keyboard(event: React.KeyboardEvent<HTMLElement>) {
     if (menu || settings || deleteItem || clearDialog) return;

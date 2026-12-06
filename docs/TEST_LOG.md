@@ -40,3 +40,5 @@
 | 2026-12-06 | 04 | Frontend and Rust regression | PASS | Lint, typecheck, unit, build, Edge 13, Rust Clippy/unit and encrypted pagination. |
 | 2026-12-06 | 05 | Native settings, lock notification, tray handler, startup | PASS | Windows debug synthetic profile; artifacts/stage05-native.log. Real Startup untouched; direct shell-overflow automation unavailable. |
 | 2026-12-06 | 05 | Frontend/Rust regression and npm production audit | PASS | 13 Edge and 8 Rust tests; npm production audit zero reported advisories; cargo-audit unavailable. |
+| 2026-12-06 | 06 | Native debug and release benchmarks | PASS | Job completed; memory target missed and investigated. Search, warm HWND visibility, four debug 60-second samples, release spot checks in docs/PERFORMANCE.md. |
+| 2026-12-06 | 06 | Full browser, Rust and native regressions | PASS | 14 Edge tests, eight Rust unit tests, clipboard roundtrip, settings and workflow logs in artifacts/stage06-regression-*.log. |

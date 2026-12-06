@@ -114,7 +114,7 @@ pub struct StoredItem {
     pub override_kind: Option<Kind>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemSummary {
     pub id: String,

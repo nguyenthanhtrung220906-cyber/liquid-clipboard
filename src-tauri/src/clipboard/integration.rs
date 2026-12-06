@@ -129,18 +129,37 @@ impl Writer {
     fn write(&self, formats: &[(u32, Vec<u8>)], marker: u32) -> io::Result<()> {
         // SAFETY: write only synthetic data, using the owning test HWND.
         unsafe {
-            if OpenClipboard(self.0) == 0 {
-                return Err(io::Error::last_os_error());
+            let mut opened = false;
+            for delay in [0, 8, 24, 60] {
+                if delay != 0 {
+                    thread::sleep(Duration::from_millis(delay));
+                }
+                if OpenClipboard(self.0) != 0 {
+                    opened = true;
+                    break;
+                }
+            }
+            if !opened {
+                return Err(io::Error::other(format!(
+                    "Could not open clipboard for marked fixture: {}",
+                    io::Error::last_os_error()
+                )));
             }
             let result = (|| {
                 if EmptyClipboard() == 0 {
-                    return Err(io::Error::last_os_error());
+                    return Err(io::Error::other(format!(
+                        "Could not empty clipboard for marked fixture: {}",
+                        io::Error::last_os_error()
+                    )));
                 }
                 let marker_data = (marker, vec![1u8]);
                 for (format, bytes) in formats.iter().chain([&marker_data]) {
                     let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
                     if memory.is_null() {
-                        return Err(io::Error::last_os_error());
+                        return Err(io::Error::other(format!(
+                            "Could not publish a marked fixture format: {}",
+                            io::Error::last_os_error()
+                        )));
                     }
                     let target = GlobalLock(memory);
                     if target.is_null() {
@@ -193,6 +212,76 @@ fn unicode(value: &str) -> Vec<u8> {
 
 fn item(value: &str) -> (u32, Vec<u8>) {
     (windows::CF_UNICODETEXT, unicode(value))
+}
+
+#[test]
+#[ignore = "explicit performance fixture, no system clipboard access"]
+fn seed_synthetic_performance_database() -> store::StoreResult<()> {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .ok_or_else(|| io::Error::other("Missing local app data"))?;
+    let release = std::env::var("LIQUID_CLIPBOARD_RELEASE_PERF").as_deref() == Ok("1");
+    let directory = if release {
+        PathBuf::from(base).join("local.liquid-clipboard.perf")
+    } else {
+        let gate = windows::synthetic_gate()
+            .ok_or_else(|| io::Error::other("Missing benchmark profile identifier"))?;
+        PathBuf::from(base)
+            .join("local.liquid-clipboard.desktop")
+            .join("test-profile")
+            .join(format!("workflow-test-{gate}"))
+    };
+    fs::create_dir_all(directory.parent().expect("test profile parent"))?;
+    fs::create_dir(&directory)?;
+    let mut store = Store::open(&directory.join("history.sqlite3"))?;
+    Privacy {
+        consent: true,
+        paused: release,
+        ..Privacy::default()
+    }
+    .save(&directory.join("capture.json"))?;
+    let timestamp = store::now() - 1_000;
+    let mut bitmap = vec![74u8; 40 + 512 * 512 * 4];
+    bitmap[..40].fill(0);
+    bitmap[..4].copy_from_slice(&40u32.to_le_bytes());
+    bitmap[4..8].copy_from_slice(&512u32.to_le_bytes());
+    bitmap[8..12].copy_from_slice(&512u32.to_le_bytes());
+    bitmap[12..14].copy_from_slice(&1u16.to_le_bytes());
+    bitmap[14..16].copy_from_slice(&32u16.to_le_bytes());
+    for index in 0..1_000 {
+        let (text, dib) = match index {
+            0 => (
+                format!("Rare ALPACA fixture {}", "Synthetic detail ".repeat(32_768)),
+                None,
+            ),
+            1 => (String::from("Rare ORCHID fixture"), None),
+            998 => (
+                String::from("Synthetic benchmark bitmap"),
+                Some(std::mem::take(&mut bitmap)),
+            ),
+            _ => (
+                format!(
+                    "Synthetic benchmark row {index} category {} ${}",
+                    index % 8,
+                    index % 4
+                ),
+                None,
+            ),
+        };
+        store.record(
+            StoredItem {
+                formats: model::Formats {
+                    text: Some(text),
+                    dib,
+                    ..model::Formats::default()
+                },
+                source: Some("Benchmark.exe".into()),
+                override_kind: None,
+            },
+            store::Limits::default(),
+            timestamp + index,
+        )?;
+    }
+    Ok(())
 }
 
 #[test]

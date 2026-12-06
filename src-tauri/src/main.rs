@@ -380,14 +380,6 @@ fn main() -> tauri::Result<()> {
             let window = app
                 .get_webview_window("main")
                 .expect("configured main window");
-            let state = WindowState::load(app.path().app_config_dir()?);
-            state.restore(&window)?;
-            let preferences = state
-                .preferences
-                .lock()
-                .expect("window preferences")
-                .clone();
-            app.manage(state);
             let data_directory = app.path().app_local_data_dir()?;
             let data_directory = if cfg!(debug_assertions)
                 && std::env::var_os("LIQUID_CLIPBOARD_WINDOW_TEST").as_deref() == Some("1".as_ref())
@@ -397,6 +389,21 @@ fn main() -> tauri::Result<()> {
                 data_directory
             };
             let data_directory = clipboard::ClipboardService::data_directory(data_directory);
+            let config_directory = app.path().app_config_dir()?;
+            #[cfg(debug_assertions)]
+            let config_directory = if clipboard::has_synthetic_gate() {
+                data_directory.clone()
+            } else {
+                config_directory
+            };
+            let state = WindowState::load(config_directory);
+            state.restore(&window)?;
+            let preferences = state
+                .preferences
+                .lock()
+                .expect("window preferences")
+                .clone();
+            app.manage(state);
             app.manage(clipboard::ClipboardService::start(
                 app.handle(),
                 &data_directory,
