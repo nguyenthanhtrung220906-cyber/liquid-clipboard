@@ -16,3 +16,4 @@
 
 - Start with Windows uses the supported Shell COM link in the current user Startup folder so the app does not edit the registry. Startup is opt-in, and launch uses --autostart. Tests use a temporary Startup folder.
 - Stage 05 security review: production IPC is limited to typed app commands and main-window events; CSP allows only packaged content, local IPC, and local image data URLs. Clipboard data stays local. No raw HTML rendering, external paste automation, plaintext history, remote preview, telemetry or cloud synchronization. Source can be unknown, secret detection is heuristic, Windows clipboard is OS-shared, and deletion is logical.
+- Stage 07 used the current user's standard per-user NSIS install and silent uninstall with a synthetic profile. Existing app-data folders were set aside by same-volume rename, restored and checked against preflight hashes. The uninstaller's default history retention was verified against synthetic SQLite bytes.

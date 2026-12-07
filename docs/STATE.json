@@ -1,5 +1,5 @@
-﻿{
-    "current_stage":  "06",
+{
+    "current_stage":  "07",
     "stage_statuses":  {
                            "00":  "PASS",
                            "01":  "PASS",
@@ -8,7 +8,7 @@
                            "04":  "PASS",
                            "05":  "PASS",
                            "06":  "PASS",
-                           "07":  "NOT_STARTED"
+                           "07":  "PASS"
                        },
     "completed_tasks":  [
                             "Read project contract, specification, start instructions and all prompts",
@@ -31,12 +31,16 @@
                             "Passed authorized synthetic Windows clipboard integration for Unicode, DIB, file drop, filtering, dedupe, contention and restart; fixture clipboard cleared under marker guard",
                             "Connected paginated encrypted history query, full preview, original-format copy, category override, pin and delete to native IPC",
                             "Implemented native settings, Startup shortcut, validated retention, lock/private mode, tray pause and clear history",
-                            "Measured and optimized native search, verified accessibility, native clipboard and settings regressions"
+                            "Measured and optimized native search, verified accessibility, native clipboard and settings regressions",
+                            "Built Windows x64 release and per-user NSIS bundle; inspected packaging and reverified both SHA-256 digests",
+                            "Passed final frontend and Rust checks and native launch/Alt+V smoke of the extracted NSIS payload",
+                            "Passed installed NSIS launch, consent, Alt+V, synthetic clipboard roundtrip, restart persistence, tray Exit and uninstall retaining history",
+                            "Restored existing application data and verified original history, settings and Startup shortcut hashes"
                         ],
     "pending_tasks":  [
-                          "Begin Windows packaging and release verification"
+
                       ],
-    "next_action":  "Begin Stage 07 per prompts/07-release.md.",
+    "next_action":  "None. v0.1.0 acceptance is complete. Stop at Stage 07.",
     "last_verified_commands":  [
                                    "npm.cmd install --no-audit --no-fund --fetch-retries=0",
                                    "npm.cmd ls --depth=0",
@@ -57,12 +61,16 @@
                                    "Native marker-guarded Windows clipboard integration, exit 0",
                                    "Stage 04 Windows two-app workflow; native 3-format roundtrip; frontend and Rust regressions",
                                    "Stage 05 native settings/persistence/lock/tray; 13 Edge tests; 8 Rust unit tests; npm production audit",
-                                   "Stage 06 14 Edge tests, 8 Rust tests, native two-app and clipboard/settings regressions, debug and release benchmarks"
+                                   "Stage 06 14 Edge tests, 8 Rust tests, native two-app and clipboard/settings regressions, debug and release benchmarks",
+                                   "Stage 07 final frontend lint/typecheck/unit/build, 14 Edge tests, locked Rust fmt/Clippy and 8 unit tests (saved evidence)",
+                                   "Get-FileHash (SHA-256): existing NSIS setup and standalone x64 executable matched the release report",
+                                   "Stage 07 NSIS install and installed native acceptance, artifacts/stage07-installed-smoke.log and artifacts/stage07-installed-final.log",
+                                   "Stage 07 NSIS uninstall and original profile restoration with matching file hashes"
                                ],
     "known_issues":  [
                          "Additional DPI and monitor combinations not run.",
                          "Combined WebView2 working set exceeds 150 MiB target; documented and measured separately for empty release."
                      ],
-    "updated_at":  "2026-12-06T20:26:40.1723856+07:00",
-    "last_commit":  "e02ed8ec82452d9a944fce7a62c1843c867aad12"
+    "updated_at":  "2026-12-07T10:46:10.0931007+07:00",
+    "last_commit":  "6234dbce52866fcd548a7020c997fdd734e01f5e"
 }
